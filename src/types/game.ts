@@ -1,4 +1,4 @@
-export type CharacterId = 'videotaper' | 'brute' | 'titan' | 'pcman' | 'executioner' | 'tvman' | 'speakerman' | 'injured_tvman' | 'clockman' | 'injured_titan' | 'injured_speakerman' | 'mafia';
+export type CharacterId = 'videotaper' | 'brute' | 'titan' | 'pcman' | 'executioner' | 'tvman' | 'speakerman' | 'injured_tvman' | 'clockman' | 'injured_titan' | 'injured_speakerman' | 'mafia' | 'upgrade_scientist' | 'gt5';
 export type EnemyId = 'gman4' | 'scientist' | 'skull' | 'detainer' | 'astroufo' | 'astrojuggernaut' | 'watchman';
 export type GamePhase = 'MENU' | 'PLAYING' | 'VICTORY' | 'DEFEAT';
 
@@ -78,6 +78,12 @@ export interface HudSnapshot {
   mafiaAcidSprayActive?: boolean;
   mafiaLasersActive?: boolean;
   mafiaSpinRemaining?: number;
+  upgradeScientistReflectActive?: boolean;
+  upgradeScientistReflectCount?: number;
+  upgradeScientistLaserActive?: boolean;
+  upgradeScientistMafiaCount?: number;
+  upgradeScientistSoundBlastRemaining?: number;
+  tvmanCoreChargedRemaining?: number;
   enemyAcidStacks?: number;
   isSandbox?: boolean;
   sandboxTimeStopped?: boolean;

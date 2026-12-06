@@ -861,6 +861,73 @@ export const SkillIcon: React.FC<SkillIconProps> = ({
           </svg>
         );
 
+      case 'usc_claw':
+        // Upgrade Skibidi Scientis: mechanical orange-steel claw strike
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <rect x="4" y="13" width="9" height="6" rx="1.5" fill="#334155" stroke="#94a3b8" strokeWidth="1.4" />
+            <path d="M13 13l9-5 5 2-6 4M13 16h14M13 19l9 5 5-2-6-4" stroke="#fb923c" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="26" cy="16" r="2.2" fill="#fef08a" />
+          </svg>
+        );
+
+      case 'usc_reflect':
+        // Upgrade Skibidi Scientis: speaker projectile stasis & reflect
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <rect x="4" y="9" width="7" height="14" rx="1.5" fill="#1e293b" stroke="#94a3b8" strokeWidth="1.4" />
+            <circle cx="7.5" cy="16" r="2" fill="#38bdf8" />
+            <path d="M15 8a10 10 0 0 1 0 16" stroke="#38bdf8" strokeWidth="2" strokeLinecap="round" />
+            <path d="M19 11a6 6 0 0 1 0 10" stroke="#7dd3fc" strokeWidth="1.8" strokeLinecap="round" />
+            <circle cx="24" cy="13" r="2.4" fill="#fb923c" stroke="#fef08a" strokeWidth="1" />
+            <path d="M21 21h7l-2.5-2.5M28 21l-2.5 2.5" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        );
+
+      case 'usc_laser':
+        // Upgrade Skibidi Scientis: 3 golden-orange beams (left/right pods + head eye)
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <circle cx="7" cy="9" r="3" fill="#422006" stroke="#facc15" strokeWidth="1.5" />
+            <circle cx="7" cy="23" r="3" fill="#422006" stroke="#facc15" strokeWidth="1.5" />
+            <circle cx="9" cy="16" r="3.4" fill="#7f1d1d" stroke="#fde047" strokeWidth="1.5" />
+            <path d="M10 9l18 4.5M12.5 16H28M10 23l18-4.5" stroke="#facc15" strokeWidth="2.8" strokeLinecap="round" opacity="0.7" />
+            <path d="M10 9l18 4.5M12.5 16H28M10 23l18-4.5" stroke="#fef9c3" strokeWidth="1.2" strokeLinecap="round" />
+          </svg>
+        );
+
+      case 'usc_sound_blast':
+        // Upgrade Skibidi Scientis: red sonic speaker blast corridor
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <path d="M4 12h5l6-5v18l-6-5H4v-8z" fill="#1e293b" stroke="#fb7185" strokeWidth="1.6" strokeLinejoin="round" />
+            <path d="M19 10.5a7.5 7.5 0 0 1 0 11" stroke="#ef4444" strokeWidth="2.2" strokeLinecap="round" />
+            <path d="M23.5 7a12 12 0 0 1 0 18" stroke="#fecaca" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        );
+
+      case 'usc_mafia_help':
+        // Upgrade Skibidi Scientis: summon Semi-Titan Mafia ally
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <path d="M7 13h18l-2-5H9l-2 5z" fill="#1e293b" stroke="#84cc16" strokeWidth="1.5" />
+            <rect x="4" y="13" width="24" height="2.4" rx="1.2" fill="#84cc16" />
+            <circle cx="16" cy="21" r="5.5" fill="#1e293b" stroke="#a3e635" strokeWidth="1.6" />
+            <rect x="11.5" y="19" width="3.8" height="2.2" rx="0.6" fill="#0f172a" stroke="#facc15" strokeWidth="0.9" />
+            <rect x="16.7" y="19" width="3.8" height="2.2" rx="0.6" fill="#0f172a" stroke="#facc15" strokeWidth="0.9" />
+          </svg>
+        );
+
+      case 'usc_teleport_hands':
+        // Upgrade Skibidi Scientis: portal hand grab + speaker knockback
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <ellipse cx="9" cy="16" rx="5" ry="10" fill="#172554" stroke="#f97316" strokeWidth="1.8" strokeDasharray="3 2" />
+            <path d="M11 12l8-2 5 2-4 3M11 16h14M11 20l8 2 5-2-4-3" stroke="#fb923c" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="25" cy="16" r="3" fill="#fef08a" fillOpacity="0.85" />
+          </svg>
+        );
+
       default:
         // Graceful fallback: high-contrast emoji if no SVG match
         return <span className="text-base sm:text-lg leading-none">{fallbackEmoji ?? '⚔️'}</span>;

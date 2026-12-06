@@ -31,12 +31,22 @@ export interface CloudPlayerProfile {
   scientistKilledAny?: number;
   skullKilledAny?: number;
   mafiaAchievementUnlocked?: boolean;
+  naGman4ByTvman?: number;
+  naGman4ByTitan?: number;
+  naGman4BySpeakerman?: number;
+  naJuggernautAny?: number;
+  naWatchmanAny?: number;
+  naDetainerAny?: number;
+  naAstroufoAny?: number;
+  newAllianceQuestUnlocked?: boolean;
   playtimeSeconds?: number;
   claimedGrantIds?: string[];
+  wins?: number;
   updatedAt: number;
 }
 
 export const CLOCKMAN_UNLOCK_PLAYTIME_SECONDS = 3600;
+export const NEW_ALLIANCE_SKIP_COST = 35000;
 
 const VALID_CHARACTER_IDS = new Set([
   'videotaper',
@@ -51,6 +61,7 @@ const VALID_CHARACTER_IDS = new Set([
   'injured_titan',
   'injured_speakerman',
   'mafia',
+  'upgrade_scientist',
 ]);
 
 const API_BASE = (
@@ -718,6 +729,42 @@ export function addSkullKilledAny(userId: string, count: number = 1): number {
   }
 }
 
+export function getWinsStorageKey(userId: string): string {
+  return `titan_wins_${userId}`;
+}
+
+export function loadLocalWins(userId: string): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = localStorage.getItem(getWinsStorageKey(userId));
+    if (raw !== null) {
+      const parsed = parseInt(raw, 10);
+      if (!isNaN(parsed) && parsed >= 0) return parsed;
+    }
+  } catch {}
+  // Default historical wins computed from boss kill achievements
+  const gman = loadGman4KilledAny(userId);
+  const sci = loadScientistKilledAny(userId);
+  const skull = loadSkullKilledAny(userId);
+  const detainer = isDetainerKilledByTitan(userId) ? 1 : 0;
+  const jugg = isJuggernautKilledByTvman(userId) ? 1 : 0;
+  return gman + sci + skull + detainer + jugg;
+}
+
+export function saveLocalWins(userId: string, count: number): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(getWinsStorageKey(userId), String(Math.max(0, Math.floor(count))));
+  } catch {}
+}
+
+export function incrementLocalWins(userId: string, count: number = 1): number {
+  const cur = loadLocalWins(userId);
+  const next = cur + Math.max(1, Math.floor(count));
+  saveLocalWins(userId, next);
+  return next;
+}
+
 export function isMafiaAchievementUnlocked(userId: string, hasExecutionerOverride?: boolean): boolean {
   if (typeof window === 'undefined') return false;
   try {
@@ -737,6 +784,132 @@ export function unlockMafiaAchievement(userId: string): void {
   try {
     localStorage.setItem(getMafiaAchievementStorageKey(userId), 'true');
   } catch {}
+}
+
+export function getNaGman4ByTvmanKey(userId: string): string {
+  return `titan_na_gman4_tvman_${userId}`;
+}
+export function getNaGman4ByTitanKey(userId: string): string {
+  return `titan_na_gman4_titan_${userId}`;
+}
+export function getNaGman4BySpeakermanKey(userId: string): string {
+  return `titan_na_gman4_speakerman_${userId}`;
+}
+export function getNaJuggernautAnyKey(userId: string): string {
+  return `titan_na_juggernaut_any_${userId}`;
+}
+export function getNaWatchmanAnyKey(userId: string): string {
+  return `titan_na_watchman_any_${userId}`;
+}
+export function getNaDetainerAnyKey(userId: string): string {
+  return `titan_na_detainer_any_${userId}`;
+}
+export function getNaAstroufoAnyKey(userId: string): string {
+  return `titan_na_astroufo_any_${userId}`;
+}
+export function getNewAllianceQuestStorageKey(userId: string): string {
+  return `titan_quest_new_alliance_${userId}`;
+}
+
+function loadIntKey(key: string): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = parseInt(raw, 10);
+      if (!isNaN(parsed) && parsed >= 0) return parsed;
+    }
+  } catch {}
+  return 0;
+}
+
+function addIntKey(key: string, count: number = 1): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const cur = loadIntKey(key);
+    const next = cur + Math.max(0, Math.floor(count));
+    localStorage.setItem(key, String(next));
+    return next;
+  } catch {
+    return 0;
+  }
+}
+
+export function loadNaGman4ByTvman(userId: string): number {
+  return loadIntKey(getNaGman4ByTvmanKey(userId));
+}
+export function addNaGman4ByTvman(userId: string, count: number = 1): number {
+  return addIntKey(getNaGman4ByTvmanKey(userId), count);
+}
+export function loadNaGman4ByTitan(userId: string): number {
+  return loadIntKey(getNaGman4ByTitanKey(userId));
+}
+export function addNaGman4ByTitan(userId: string, count: number = 1): number {
+  return addIntKey(getNaGman4ByTitanKey(userId), count);
+}
+export function loadNaGman4BySpeakerman(userId: string): number {
+  return loadIntKey(getNaGman4BySpeakermanKey(userId));
+}
+export function addNaGman4BySpeakerman(userId: string, count: number = 1): number {
+  return addIntKey(getNaGman4BySpeakermanKey(userId), count);
+}
+export function loadNaJuggernautAny(userId: string): number {
+  return loadIntKey(getNaJuggernautAnyKey(userId));
+}
+export function addNaJuggernautAny(userId: string, count: number = 1): number {
+  return addIntKey(getNaJuggernautAnyKey(userId), count);
+}
+export function loadNaWatchmanAny(userId: string): number {
+  return loadIntKey(getNaWatchmanAnyKey(userId));
+}
+export function addNaWatchmanAny(userId: string, count: number = 1): number {
+  return addIntKey(getNaWatchmanAnyKey(userId), count);
+}
+export function loadNaDetainerAny(userId: string): number {
+  return loadIntKey(getNaDetainerAnyKey(userId));
+}
+export function addNaDetainerAny(userId: string, count: number = 1): number {
+  return addIntKey(getNaDetainerAnyKey(userId), count);
+}
+export function loadNaAstroufoAny(userId: string): number {
+  return loadIntKey(getNaAstroufoAnyKey(userId));
+}
+export function addNaAstroufoAny(userId: string, count: number = 1): number {
+  return addIntKey(getNaAstroufoAnyKey(userId), count);
+}
+
+export function isNewAllianceQuestUnlocked(userId: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (localStorage.getItem(getNewAllianceQuestStorageKey(userId)) === 'true') return true;
+    return (
+      loadNaGman4ByTvman(userId) >= 3 &&
+      loadNaGman4ByTitan(userId) >= 3 &&
+      loadNaGman4BySpeakerman(userId) >= 3 &&
+      loadNaJuggernautAny(userId) >= 2 &&
+      loadNaWatchmanAny(userId) >= 1 &&
+      loadNaDetainerAny(userId) >= 5 &&
+      loadNaAstroufoAny(userId) >= 1
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function unlockNewAllianceQuest(userId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(getNewAllianceQuestStorageKey(userId), 'true');
+  } catch {}
+}
+
+export function isUpgradeScientistUnlocked(userId: string, hasExecutionerOverride?: boolean): boolean {
+  if (typeof window === 'undefined') return false;
+  if (loadUnlockedChars(userId).upgrade_scientist) return true;
+  return (
+    isNewAllianceQuestUnlocked(userId) &&
+    isMafiaAchievementUnlocked(userId, hasExecutionerOverride)
+  );
 }
 
 export function getPlaytimeStorageKey(userId: string): string {
@@ -795,6 +968,17 @@ export function buildLocalProfileSnapshot(userId: string): CloudPlayerProfile {
   if (mafiaAch) {
     unlockedChars.mafia = true;
   }
+  const naGman4ByTvman = loadNaGman4ByTvman(userId);
+  const naGman4ByTitan = loadNaGman4ByTitan(userId);
+  const naGman4BySpeakerman = loadNaGman4BySpeakerman(userId);
+  const naJuggernautAny = loadNaJuggernautAny(userId);
+  const naWatchmanAny = loadNaWatchmanAny(userId);
+  const naDetainerAny = loadNaDetainerAny(userId);
+  const naAstroufoAny = loadNaAstroufoAny(userId);
+  const newAllianceQuestUnlocked = isNewAllianceQuestUnlocked(userId);
+  if (mafiaAch && newAllianceQuestUnlocked) {
+    unlockedChars.upgrade_scientist = true;
+  }
   return {
     coins: loadLocalCoins(userId),
     unlockedChars,
@@ -813,8 +997,17 @@ export function buildLocalProfileSnapshot(userId: string): CloudPlayerProfile {
     scientistKilledAny: loadScientistKilledAny(userId),
     skullKilledAny: loadSkullKilledAny(userId),
     mafiaAchievementUnlocked: mafiaAch,
+    naGman4ByTvman,
+    naGman4ByTitan,
+    naGman4BySpeakerman,
+    naJuggernautAny,
+    naWatchmanAny,
+    naDetainerAny,
+    naAstroufoAny,
+    newAllianceQuestUnlocked,
     playtimeSeconds,
     claimedGrantIds: loadClaimedGrantIds(userId),
+    wins: loadLocalWins(userId),
     updatedAt: loadLocalUpdatedAt(userId) || Date.now(),
   };
 }
@@ -826,11 +1019,25 @@ export function applyProfileLocally(userId: string, profile: CloudPlayerProfile)
   if (playtime >= CLOCKMAN_UNLOCK_PLAYTIME_SECONDS) {
     unlocked.clockman = true;
   }
-  if (
+  const mafiaDone = Boolean(
     profile.mafiaAchievementUnlocked ||
-    (unlocked.executioner && (profile.scientistKilledAny || 0) >= 2 && (profile.skullKilledAny || 0) >= 5)
-  ) {
+      (unlocked.executioner && (profile.scientistKilledAny || 0) >= 2 && (profile.skullKilledAny || 0) >= 5)
+  );
+  if (mafiaDone) {
     unlocked.mafia = true;
+  }
+  const newAllianceDone = Boolean(
+    profile.newAllianceQuestUnlocked ||
+      ((profile.naGman4ByTvman || 0) >= 3 &&
+        (profile.naGman4ByTitan || 0) >= 3 &&
+        (profile.naGman4BySpeakerman || 0) >= 3 &&
+        (profile.naJuggernautAny || 0) >= 2 &&
+        (profile.naWatchmanAny || 0) >= 1 &&
+        (profile.naDetainerAny || 0) >= 5 &&
+        (profile.naAstroufoAny || 0) >= 1)
+  );
+  if (mafiaDone && newAllianceDone) {
+    unlocked.upgrade_scientist = true;
   }
   saveUnlockedChars(userId, unlocked);
   savePlaytimeSeconds(userId, playtime);
@@ -904,6 +1111,54 @@ export function applyProfileLocally(userId: string, profile: CloudPlayerProfile)
   ) {
     unlockMafiaAchievement(userId);
   }
+  if (typeof profile.naGman4ByTvman === 'number') {
+    try {
+      const next = Math.max(loadNaGman4ByTvman(userId), Math.floor(profile.naGman4ByTvman));
+      localStorage.setItem(getNaGman4ByTvmanKey(userId), String(next));
+    } catch {}
+  }
+  if (typeof profile.naGman4ByTitan === 'number') {
+    try {
+      const next = Math.max(loadNaGman4ByTitan(userId), Math.floor(profile.naGman4ByTitan));
+      localStorage.setItem(getNaGman4ByTitanKey(userId), String(next));
+    } catch {}
+  }
+  if (typeof profile.naGman4BySpeakerman === 'number') {
+    try {
+      const next = Math.max(loadNaGman4BySpeakerman(userId), Math.floor(profile.naGman4BySpeakerman));
+      localStorage.setItem(getNaGman4BySpeakermanKey(userId), String(next));
+    } catch {}
+  }
+  if (typeof profile.naJuggernautAny === 'number') {
+    try {
+      const next = Math.max(loadNaJuggernautAny(userId), Math.floor(profile.naJuggernautAny));
+      localStorage.setItem(getNaJuggernautAnyKey(userId), String(next));
+    } catch {}
+  }
+  if (typeof profile.naWatchmanAny === 'number') {
+    try {
+      const next = Math.max(loadNaWatchmanAny(userId), Math.floor(profile.naWatchmanAny));
+      localStorage.setItem(getNaWatchmanAnyKey(userId), String(next));
+    } catch {}
+  }
+  if (typeof profile.naDetainerAny === 'number') {
+    try {
+      const next = Math.max(loadNaDetainerAny(userId), Math.floor(profile.naDetainerAny));
+      localStorage.setItem(getNaDetainerAnyKey(userId), String(next));
+    } catch {}
+  }
+  if (typeof profile.naAstroufoAny === 'number') {
+    try {
+      const next = Math.max(loadNaAstroufoAny(userId), Math.floor(profile.naAstroufoAny));
+      localStorage.setItem(getNaAstroufoAnyKey(userId), String(next));
+    } catch {}
+  }
+  if (newAllianceDone) {
+    unlockNewAllianceQuest(userId);
+  }
+  if (typeof profile.wins === 'number' && !isNaN(profile.wins) && profile.wins >= 0) {
+    saveLocalWins(userId, Math.max(loadLocalWins(userId), Math.floor(profile.wins)));
+  }
   if (profile.updatedAt) {
     saveLocalUpdatedAt(userId, profile.updatedAt);
   }
@@ -960,8 +1215,31 @@ function sanitizeIncomingProfile(raw: any): CloudPlayerProfile | null {
       ? Math.min(1_000_000, Math.floor(raw.skullKilledAny))
       : 0,
     mafiaAchievementUnlocked: Boolean(raw.mafiaAchievementUnlocked),
+    naGman4ByTvman: typeof raw.naGman4ByTvman === 'number' && isFinite(raw.naGman4ByTvman) && raw.naGman4ByTvman >= 0
+      ? Math.min(1_000_000, Math.floor(raw.naGman4ByTvman))
+      : 0,
+    naGman4ByTitan: typeof raw.naGman4ByTitan === 'number' && isFinite(raw.naGman4ByTitan) && raw.naGman4ByTitan >= 0
+      ? Math.min(1_000_000, Math.floor(raw.naGman4ByTitan))
+      : 0,
+    naGman4BySpeakerman: typeof raw.naGman4BySpeakerman === 'number' && isFinite(raw.naGman4BySpeakerman) && raw.naGman4BySpeakerman >= 0
+      ? Math.min(1_000_000, Math.floor(raw.naGman4BySpeakerman))
+      : 0,
+    naJuggernautAny: typeof raw.naJuggernautAny === 'number' && isFinite(raw.naJuggernautAny) && raw.naJuggernautAny >= 0
+      ? Math.min(1_000_000, Math.floor(raw.naJuggernautAny))
+      : 0,
+    naWatchmanAny: typeof raw.naWatchmanAny === 'number' && isFinite(raw.naWatchmanAny) && raw.naWatchmanAny >= 0
+      ? Math.min(1_000_000, Math.floor(raw.naWatchmanAny))
+      : 0,
+    naDetainerAny: typeof raw.naDetainerAny === 'number' && isFinite(raw.naDetainerAny) && raw.naDetainerAny >= 0
+      ? Math.min(1_000_000, Math.floor(raw.naDetainerAny))
+      : 0,
+    naAstroufoAny: typeof raw.naAstroufoAny === 'number' && isFinite(raw.naAstroufoAny) && raw.naAstroufoAny >= 0
+      ? Math.min(1_000_000, Math.floor(raw.naAstroufoAny))
+      : 0,
+    newAllianceQuestUnlocked: Boolean(raw.newAllianceQuestUnlocked),
     playtimeSeconds,
     claimedGrantIds: sanitizeGrantIds(raw.claimedGrantIds, 100),
+    wins: typeof raw.wins === 'number' && isFinite(raw.wins) && raw.wins >= 0 ? Math.min(1_000_000, Math.floor(raw.wins)) : 0,
     updatedAt: typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : 0,
   };
 }
@@ -972,6 +1250,7 @@ export function isMeaningfulProfile(profile: CloudPlayerProfile): boolean {
   ).length;
   return (
     profile.coins > 0 ||
+    (profile.wins || 0) > 0 ||
     extraUnits > 0 ||
     profile.tvmanDamage > 0 ||
     profile.titanDamage > 0 ||
@@ -981,12 +1260,20 @@ export function isMeaningfulProfile(profile: CloudPlayerProfile): boolean {
     (profile.gman4KilledAny || 0) > 0 ||
     (profile.scientistKilledAny || 0) > 0 ||
     (profile.skullKilledAny || 0) > 0 ||
+    (profile.naGman4ByTvman || 0) > 0 ||
+    (profile.naGman4ByTitan || 0) > 0 ||
+    (profile.naGman4BySpeakerman || 0) > 0 ||
+    (profile.naJuggernautAny || 0) > 0 ||
+    (profile.naWatchmanAny || 0) > 0 ||
+    (profile.naDetainerAny || 0) > 0 ||
+    (profile.naAstroufoAny || 0) > 0 ||
     profile.juggernautKilledByTvman ||
     profile.tvmanAchievementUnlocked ||
     profile.juggernautKilledByTitan ||
     profile.titanAchievementUnlocked ||
     Boolean(profile.speakermanAchievementUnlocked) ||
     Boolean(profile.mafiaAchievementUnlocked) ||
+    Boolean(profile.newAllianceQuestUnlocked) ||
     (profile.playtimeSeconds || 0) >= 60 ||
     (profile.claimedGrantIds?.length || 0) > 0 ||
     Boolean(profile.customNickname && profile.customNickname.trim())
@@ -1026,6 +1313,14 @@ export function getProfileFingerprint(
     Math.floor(Math.max(0, profile.scientistKilledAny || 0)),
     Math.floor(Math.max(0, profile.skullKilledAny || 0)),
     profile.mafiaAchievementUnlocked ? 1 : 0,
+    Math.floor(Math.max(0, profile.naGman4ByTvman || 0)),
+    Math.floor(Math.max(0, profile.naGman4ByTitan || 0)),
+    Math.floor(Math.max(0, profile.naGman4BySpeakerman || 0)),
+    Math.floor(Math.max(0, profile.naJuggernautAny || 0)),
+    Math.floor(Math.max(0, profile.naWatchmanAny || 0)),
+    Math.floor(Math.max(0, profile.naDetainerAny || 0)),
+    Math.floor(Math.max(0, profile.naAstroufoAny || 0)),
+    profile.newAllianceQuestUnlocked ? 1 : 0,
     pt,
     grants,
   ].join('|');
@@ -1075,6 +1370,14 @@ export async function saveProfileToTelegramCloud(profile: CloudPlayerProfile): P
       scientistKilledAny: Math.max(0, Math.floor(profile.scientistKilledAny || 0)),
       skullKilledAny: Math.max(0, Math.floor(profile.skullKilledAny || 0)),
       mafiaAchievementUnlocked: Boolean(profile.mafiaAchievementUnlocked),
+      naGman4ByTvman: Math.max(0, Math.floor(profile.naGman4ByTvman || 0)),
+      naGman4ByTitan: Math.max(0, Math.floor(profile.naGman4ByTitan || 0)),
+      naGman4BySpeakerman: Math.max(0, Math.floor(profile.naGman4BySpeakerman || 0)),
+      naJuggernautAny: Math.max(0, Math.floor(profile.naJuggernautAny || 0)),
+      naWatchmanAny: Math.max(0, Math.floor(profile.naWatchmanAny || 0)),
+      naDetainerAny: Math.max(0, Math.floor(profile.naDetainerAny || 0)),
+      naAstroufoAny: Math.max(0, Math.floor(profile.naAstroufoAny || 0)),
+      newAllianceQuestUnlocked: Boolean(profile.newAllianceQuestUnlocked),
       playtimeSeconds: Math.max(0, Math.floor(profile.playtimeSeconds || 0)),
       ...(compactGrants.length > 0 ? { claimedGrantIds: compactGrants } : {}),
       updatedAt: profile.updatedAt || Date.now(),
@@ -1159,6 +1462,14 @@ export async function saveAllCloudsNow(
           scientistKilledAny: stamped.scientistKilledAny || 0,
           skullKilledAny: stamped.skullKilledAny || 0,
           mafiaAchievementUnlocked: Boolean(stamped.mafiaAchievementUnlocked),
+          naGman4ByTvman: stamped.naGman4ByTvman || 0,
+          naGman4ByTitan: stamped.naGman4ByTitan || 0,
+          naGman4BySpeakerman: stamped.naGman4BySpeakerman || 0,
+          naJuggernautAny: stamped.naJuggernautAny || 0,
+          naWatchmanAny: stamped.naWatchmanAny || 0,
+          naDetainerAny: stamped.naDetainerAny || 0,
+          naAstroufoAny: stamped.naAstroufoAny || 0,
+          newAllianceQuestUnlocked: Boolean(stamped.newAllianceQuestUnlocked),
           playtimeSeconds: stamped.playtimeSeconds || 0,
           claimedGrantIds: stamped.claimedGrantIds || [],
         })
@@ -1284,6 +1595,26 @@ function mergeProfiles(
     unlockedChars.mafia = true;
   }
 
+  const naGman4ByTvman = Math.max(...sources.map((s) => s.naGman4ByTvman || 0), 0);
+  const naGman4ByTitan = Math.max(...sources.map((s) => s.naGman4ByTitan || 0), 0);
+  const naGman4BySpeakerman = Math.max(...sources.map((s) => s.naGman4BySpeakerman || 0), 0);
+  const naJuggernautAny = Math.max(...sources.map((s) => s.naJuggernautAny || 0), 0);
+  const naWatchmanAny = Math.max(...sources.map((s) => s.naWatchmanAny || 0), 0);
+  const naDetainerAny = Math.max(...sources.map((s) => s.naDetainerAny || 0), 0);
+  const naAstroufoAny = Math.max(...sources.map((s) => s.naAstroufoAny || 0), 0);
+  const newAllianceQuestUnlocked =
+    sources.some((s) => s.newAllianceQuestUnlocked) ||
+    (naGman4ByTvman >= 3 &&
+      naGman4ByTitan >= 3 &&
+      naGman4BySpeakerman >= 3 &&
+      naJuggernautAny >= 2 &&
+      naWatchmanAny >= 1 &&
+      naDetainerAny >= 5 &&
+      naAstroufoAny >= 1);
+  if (mafiaAchievementUnlocked && newAllianceQuestUnlocked) {
+    unlockedChars.upgrade_scientist = true;
+  }
+
   // Choose coins from the freshest source if timestamps exist, otherwise max
   let coins = 0;
   const stamped = sources.filter((s) => s.updatedAt > 0);
@@ -1335,6 +1666,14 @@ function mergeProfiles(
     scientistKilledAny,
     skullKilledAny,
     mafiaAchievementUnlocked,
+    naGman4ByTvman,
+    naGman4ByTitan,
+    naGman4BySpeakerman,
+    naJuggernautAny,
+    naWatchmanAny,
+    naDetainerAny,
+    naAstroufoAny,
+    newAllianceQuestUnlocked,
     playtimeSeconds,
     claimedGrantIds,
     updatedAt,
@@ -1586,6 +1925,14 @@ export async function syncFullProfile(
         scientistKilledAny: firestoreRes.profile.scientistKilledAny,
         skullKilledAny: firestoreRes.profile.skullKilledAny,
         mafiaAchievementUnlocked: firestoreRes.profile.mafiaAchievementUnlocked,
+        naGman4ByTvman: firestoreRes.profile.naGman4ByTvman,
+        naGman4ByTitan: firestoreRes.profile.naGman4ByTitan,
+        naGman4BySpeakerman: firestoreRes.profile.naGman4BySpeakerman,
+        naJuggernautAny: firestoreRes.profile.naJuggernautAny,
+        naWatchmanAny: firestoreRes.profile.naWatchmanAny,
+        naDetainerAny: firestoreRes.profile.naDetainerAny,
+        naAstroufoAny: firestoreRes.profile.naAstroufoAny,
+        newAllianceQuestUnlocked: firestoreRes.profile.newAllianceQuestUnlocked,
         playtimeSeconds: firestoreRes.profile.playtimeSeconds,
         claimedGrantIds: firestoreRes.profile.claimedGrantIds,
         updatedAt: firestoreRes.profile.updatedAt,
@@ -1728,7 +2075,15 @@ export async function syncFullProfile(
           Boolean(tgCloud.speakermanAchievementUnlocked) !== Boolean(merged.speakermanAchievementUnlocked) ||
           (tgCloud.scientistKilledAny || 0) < (merged.scientistKilledAny || 0) ||
           (tgCloud.skullKilledAny || 0) < (merged.skullKilledAny || 0) ||
-          Boolean(tgCloud.mafiaAchievementUnlocked) !== Boolean(merged.mafiaAchievementUnlocked))));
+          Boolean(tgCloud.mafiaAchievementUnlocked) !== Boolean(merged.mafiaAchievementUnlocked) ||
+          (tgCloud.naGman4ByTvman || 0) < (merged.naGman4ByTvman || 0) ||
+          (tgCloud.naGman4ByTitan || 0) < (merged.naGman4ByTitan || 0) ||
+          (tgCloud.naGman4BySpeakerman || 0) < (merged.naGman4BySpeakerman || 0) ||
+          (tgCloud.naJuggernautAny || 0) < (merged.naJuggernautAny || 0) ||
+          (tgCloud.naWatchmanAny || 0) < (merged.naWatchmanAny || 0) ||
+          (tgCloud.naDetainerAny || 0) < (merged.naDetainerAny || 0) ||
+          (tgCloud.naAstroufoAny || 0) < (merged.naAstroufoAny || 0) ||
+          Boolean(tgCloud.newAllianceQuestUnlocked) !== Boolean(merged.newAllianceQuestUnlocked))));
 
   if (needTgPush) {
     saveProfileToTelegramCloud(merged).catch(() => {});
@@ -1754,7 +2109,15 @@ export async function syncFullProfile(
       Boolean(serverProfile.speakermanAchievementUnlocked) !== Boolean(merged.speakermanAchievementUnlocked) ||
       (serverProfile.scientistKilledAny || 0) < (merged.scientistKilledAny || 0) ||
       (serverProfile.skullKilledAny || 0) < (merged.skullKilledAny || 0) ||
-      Boolean(serverProfile.mafiaAchievementUnlocked) !== Boolean(merged.mafiaAchievementUnlocked));
+      Boolean(serverProfile.mafiaAchievementUnlocked) !== Boolean(merged.mafiaAchievementUnlocked) ||
+      (serverProfile.naGman4ByTvman || 0) < (merged.naGman4ByTvman || 0) ||
+      (serverProfile.naGman4ByTitan || 0) < (merged.naGman4ByTitan || 0) ||
+      (serverProfile.naGman4BySpeakerman || 0) < (merged.naGman4BySpeakerman || 0) ||
+      (serverProfile.naJuggernautAny || 0) < (merged.naJuggernautAny || 0) ||
+      (serverProfile.naWatchmanAny || 0) < (merged.naWatchmanAny || 0) ||
+      (serverProfile.naDetainerAny || 0) < (merged.naDetainerAny || 0) ||
+      (serverProfile.naAstroufoAny || 0) < (merged.naAstroufoAny || 0) ||
+      Boolean(serverProfile.newAllianceQuestUnlocked) !== Boolean(merged.newAllianceQuestUnlocked));
 
   if (needServerPush) {
     fetch(apiUrl(`/api/profile/${encodeURIComponent(userId)}`), {
@@ -1795,6 +2158,14 @@ export async function syncFullProfile(
       scientistKilledAny: merged.scientistKilledAny || 0,
       skullKilledAny: merged.skullKilledAny || 0,
       mafiaAchievementUnlocked: Boolean(merged.mafiaAchievementUnlocked),
+      naGman4ByTvman: merged.naGman4ByTvman || 0,
+      naGman4ByTitan: merged.naGman4ByTitan || 0,
+      naGman4BySpeakerman: merged.naGman4BySpeakerman || 0,
+      naJuggernautAny: merged.naJuggernautAny || 0,
+      naWatchmanAny: merged.naWatchmanAny || 0,
+      naDetainerAny: merged.naDetainerAny || 0,
+      naAstroufoAny: merged.naAstroufoAny || 0,
+      newAllianceQuestUnlocked: Boolean(merged.newAllianceQuestUnlocked),
       playtimeSeconds: merged.playtimeSeconds || 0,
       claimedGrantIds: merged.claimedGrantIds || [],
     });
@@ -1833,6 +2204,14 @@ export function exportProgressCode(userId: string): string {
     sca: snapshot.scientistKilledAny || 0,
     ska: snapshot.skullKilledAny || 0,
     ma: snapshot.mafiaAchievementUnlocked ? 1 : 0,
+    n1: snapshot.naGman4ByTvman || 0,
+    n2: snapshot.naGman4ByTitan || 0,
+    n3: snapshot.naGman4BySpeakerman || 0,
+    n4: snapshot.naJuggernautAny || 0,
+    n5: snapshot.naWatchmanAny || 0,
+    n6: snapshot.naDetainerAny || 0,
+    n7: snapshot.naAstroufoAny || 0,
+    na: snapshot.newAllianceQuestUnlocked ? 1 : 0,
     p: snapshot.playtimeSeconds || 0,
   };
   const json = JSON.stringify(payload);
@@ -1874,6 +2253,27 @@ export function parseProgressCode(rawCode: string): CloudPlayerProfile | null {
       unlockedChars.clockman = true;
     }
 
+    const mafiaAchievementUnlocked = Boolean(data.ma);
+    const naGman4ByTvman = typeof data.n1 === 'number' && data.n1 >= 0 ? Math.floor(data.n1) : 0;
+    const naGman4ByTitan = typeof data.n2 === 'number' && data.n2 >= 0 ? Math.floor(data.n2) : 0;
+    const naGman4BySpeakerman = typeof data.n3 === 'number' && data.n3 >= 0 ? Math.floor(data.n3) : 0;
+    const naJuggernautAny = typeof data.n4 === 'number' && data.n4 >= 0 ? Math.floor(data.n4) : 0;
+    const naWatchmanAny = typeof data.n5 === 'number' && data.n5 >= 0 ? Math.floor(data.n5) : 0;
+    const naDetainerAny = typeof data.n6 === 'number' && data.n6 >= 0 ? Math.floor(data.n6) : 0;
+    const naAstroufoAny = typeof data.n7 === 'number' && data.n7 >= 0 ? Math.floor(data.n7) : 0;
+    const newAllianceQuestUnlocked =
+      Boolean(data.na) ||
+      (naGman4ByTvman >= 3 &&
+        naGman4ByTitan >= 3 &&
+        naGman4BySpeakerman >= 3 &&
+        naJuggernautAny >= 2 &&
+        naWatchmanAny >= 1 &&
+        naDetainerAny >= 5 &&
+        naAstroufoAny >= 1);
+    if (mafiaAchievementUnlocked && newAllianceQuestUnlocked) {
+      unlockedChars.upgrade_scientist = true;
+    }
+
     return {
       coins: typeof data.c === 'number' && data.c >= 0 ? Math.floor(data.c) : 0,
       unlockedChars,
@@ -1891,7 +2291,15 @@ export function parseProgressCode(rawCode: string): CloudPlayerProfile | null {
       speakermanAchievementUnlocked: Boolean(data.sa),
       scientistKilledAny: typeof data.sca === 'number' && data.sca >= 0 ? Math.floor(data.sca) : 0,
       skullKilledAny: typeof data.ska === 'number' && data.ska >= 0 ? Math.floor(data.ska) : 0,
-      mafiaAchievementUnlocked: Boolean(data.ma),
+      mafiaAchievementUnlocked,
+      naGman4ByTvman,
+      naGman4ByTitan,
+      naGman4BySpeakerman,
+      naJuggernautAny,
+      naWatchmanAny,
+      naDetainerAny,
+      naAstroufoAny,
+      newAllianceQuestUnlocked,
       playtimeSeconds,
       updatedAt: Date.now(),
     };
@@ -1935,3 +2343,192 @@ export async function saveProfileToServer(userId: string, coins: number, unlocke
     updatedAt: Date.now(),
   });
 }
+
+export interface LeaderboardEntry {
+  rank: number;
+  userId: string;
+  name: string;
+  coins: number;
+  wins: number;
+  unlockedCount?: number;
+  isCurrentUser?: boolean;
+}
+
+export interface LeaderboardData {
+  topCoins: LeaderboardEntry[];
+  topWins: LeaderboardEntry[];
+  updatedAt: number;
+  nextUpdateAt: number;
+  userRankCoins?: number;
+  userRankWins?: number;
+}
+
+const LEADERBOARD_CACHE_KEY = 'titan_arena_leaderboard_cache';
+export const LEADERBOARD_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+
+export function getCachedLeaderboard(): LeaderboardData | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(LEADERBOARD_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed.cachedAt === 'number' &&
+      Date.now() - parsed.cachedAt < LEADERBOARD_CACHE_TTL_MS &&
+      Array.isArray(parsed.data?.topCoins) &&
+      Array.isArray(parsed.data?.topWins)
+    ) {
+      return parsed.data as LeaderboardData;
+    }
+  } catch {}
+  return null;
+}
+
+export function setCachedLeaderboard(data: LeaderboardData): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(
+      LEADERBOARD_CACHE_KEY,
+      JSON.stringify({ cachedAt: Date.now(), data })
+    );
+  } catch {}
+}
+
+function buildFallbackLeaderboard(
+  currentUser: UserProfile,
+  currentCoins: number,
+  currentWins: number
+): LeaderboardData {
+  // Real player profiles only (no bots/dummy seeded accounts)
+  const knownPlayers: Array<{ userId: string; name: string; coins: number; wins: number; unlockedCount: number }> = [
+    { userId: 'guest_cfkbig234i2', name: 'BanPer4ik', coins: 288270, wins: 31, unlockedCount: 11 },
+    { userId: 'guest_ueyquaramjn', name: 'Игрок #ramjn', coins: 100150, wins: 4, unlockedCount: 12 },
+    { userId: 'guest_vlpr59zipjz', name: 'Игрок #zipjz', coins: 85000, wins: 3, unlockedCount: 10 },
+  ];
+
+  const myNick = getCustomNickname() || currentUser.displayName || (currentUser.isTelegram ? `@${currentUser.username}` : `Игрок #${currentUser.id.slice(0, 6)}`);
+  const myUnlockedCount = Object.values(loadUnlockedChars(currentUser.id)).filter(Boolean).length;
+
+  const playerMap = new Map<string, { userId: string; name: string; coins: number; wins: number; unlockedCount: number }>();
+  for (const p of knownPlayers) {
+    playerMap.set(p.userId, p);
+  }
+  playerMap.set(currentUser.id, {
+    userId: currentUser.id,
+    name: myNick,
+    coins: currentCoins,
+    wins: currentWins,
+    unlockedCount: Math.max(2, myUnlockedCount),
+  });
+
+  const all = Array.from(playerMap.values());
+  const sortedCoins = [...all].sort((a, b) => b.coins - a.coins || b.wins - a.wins);
+  const sortedWins = [...all].sort((a, b) => b.wins - a.wins || b.coins - a.coins);
+
+  const topCoins: LeaderboardEntry[] = sortedCoins.slice(0, 10).map((p, idx) => ({
+    ...p,
+    rank: idx + 1,
+    isCurrentUser: p.userId === currentUser.id,
+  }));
+
+  const topWins: LeaderboardEntry[] = sortedWins.slice(0, 10).map((p, idx) => ({
+    ...p,
+    rank: idx + 1,
+    isCurrentUser: p.userId === currentUser.id,
+  }));
+
+  const now = Date.now();
+  return {
+    topCoins,
+    topWins,
+    updatedAt: now,
+    nextUpdateAt: now + LEADERBOARD_CACHE_TTL_MS,
+    userRankCoins: sortedCoins.findIndex((p) => p.userId === currentUser.id) + 1,
+    userRankWins: sortedWins.findIndex((p) => p.userId === currentUser.id) + 1,
+  };
+}
+
+export function enrichLeaderboard(
+  data: LeaderboardData,
+  currentUser: UserProfile,
+  currentCoins: number,
+  currentWins: number
+): LeaderboardData {
+  const myId = currentUser.id;
+  const myNick = getCustomNickname() || currentUser.displayName || (currentUser.isTelegram ? `@${currentUser.username}` : `Игрок #${currentUser.id.slice(0, 6)}`);
+
+  let coinsRank: number | undefined;
+  let winsRank: number | undefined;
+
+  const topCoins = data.topCoins.map((entry, idx) => {
+    const isMe = entry.userId === myId || (myNick && entry.name.toLowerCase() === myNick.toLowerCase());
+    if (isMe) {
+      coinsRank = idx + 1;
+      return {
+        ...entry,
+        isCurrentUser: true,
+        name: myNick,
+        coins: Math.max(entry.coins, currentCoins),
+        wins: Math.max(entry.wins, currentWins),
+      };
+    }
+    return { ...entry, isCurrentUser: false };
+  });
+
+  const topWins = data.topWins.map((entry, idx) => {
+    const isMe = entry.userId === myId || (myNick && entry.name.toLowerCase() === myNick.toLowerCase());
+    if (isMe) {
+      winsRank = idx + 1;
+      return {
+        ...entry,
+        isCurrentUser: true,
+        name: myNick,
+        coins: Math.max(entry.coins, currentCoins),
+        wins: Math.max(entry.wins, currentWins),
+      };
+    }
+    return { ...entry, isCurrentUser: false };
+  });
+
+  return {
+    ...data,
+    topCoins,
+    topWins,
+    userRankCoins: coinsRank,
+    userRankWins: winsRank,
+  };
+}
+
+export async function fetchLeaderboardData(
+  currentUser: UserProfile,
+  currentCoins: number,
+  forceRefresh: boolean = false
+): Promise<LeaderboardData> {
+  const currentWins = loadLocalWins(currentUser.id);
+
+  if (!forceRefresh) {
+    const cached = getCachedLeaderboard();
+    if (cached) {
+      return enrichLeaderboard(cached, currentUser, currentCoins, currentWins);
+    }
+  }
+
+  try {
+    const res = await fetch(apiUrl('/api/leaderboard'), { signal: AbortSignal.timeout(6000) });
+    if (res.ok) {
+      const data: LeaderboardData = await res.json();
+      if (Array.isArray(data?.topCoins) && Array.isArray(data?.topWins)) {
+        setCachedLeaderboard(data);
+        return enrichLeaderboard(data, currentUser, currentCoins, currentWins);
+      }
+    }
+  } catch (err) {
+    console.warn('[Leaderboard] Remote fetch failed, using fallback:', err);
+  }
+
+  const fallback = buildFallbackLeaderboard(currentUser, currentCoins, currentWins);
+  setCachedLeaderboard(fallback);
+  return fallback;
+}
+

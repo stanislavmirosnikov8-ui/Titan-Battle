@@ -15,6 +15,15 @@ import {
   loadSkullKilledAny,
   isMafiaAchievementUnlocked,
   loadUnlockedChars,
+  loadNaGman4ByTvman,
+  loadNaGman4ByTitan,
+  loadNaGman4BySpeakerman,
+  loadNaJuggernautAny,
+  loadNaWatchmanAny,
+  loadNaDetainerAny,
+  loadNaAstroufoAny,
+  isNewAllianceQuestUnlocked,
+  NEW_ALLIANCE_SKIP_COST,
 } from '../utils/userProfile';
 
 interface AchievementsModalProps {
@@ -23,6 +32,7 @@ interface AchievementsModalProps {
   coins?: number;
   unlockedChars?: Record<string, boolean>;
   onSkipInjuredSpeakermanQuest?: () => void;
+  onSkipNewAllianceQuest?: () => void;
   onClose: () => void;
 }
 
@@ -32,6 +42,7 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
   coins = 0,
   unlockedChars,
   onSkipInjuredSpeakermanQuest,
+  onSkipNewAllianceQuest,
   onClose,
 }) => {
   if (!isOpen) return null;
@@ -61,13 +72,23 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
   const skullAny = Math.min(5, loadSkullKilledAny(userId));
   const mafiaUnlocked = isMafiaAchievementUnlocked(userId, hasExecutioner);
 
+  const naGman4Tv = Math.min(3, loadNaGman4ByTvman(userId));
+  const naGman4Titan = Math.min(3, loadNaGman4ByTitan(userId));
+  const naGman4Speaker = Math.min(3, loadNaGman4BySpeakerman(userId));
+  const naJugg = Math.min(2, loadNaJuggernautAny(userId));
+  const naWatchman = Math.min(1, loadNaWatchmanAny(userId));
+  const naDetainer = Math.min(5, loadNaDetainerAny(userId));
+  const naAstroufo = Math.min(1, loadNaAstroufoAny(userId));
+  const newAllianceUnlocked = isNewAllianceQuestUnlocked(userId);
+  const canSkipNewAlliance = coins >= NEW_ALLIANCE_SKIP_COST;
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="relative max-w-md w-full max-h-[88vh] overflow-y-auto bg-slate-900 border-2 border-purple-400 clip-chamfer p-5 text-center shadow-[6px_6px_0px_#020617]">
         <div className="pointer-events-none absolute inset-0 bg-scanlines opacity-50" />
         <div className="relative z-10">
           <h2 className="font-display text-lg font-black text-purple-300 uppercase mb-4">
-            🏆 ДОСТИЖЕНИЯ
+            📜 КВЕСТЫ
           </h2>
 
           {/* Camera Titan Achievement */}
@@ -349,6 +370,89 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
 
             <div className="mt-3 pt-2 border-t border-slate-800 text-[11px] text-lime-300 font-medium">
               Награда: открывает Semi-Titan Mafia (бесплатно!)
+            </div>
+          </div>
+
+          {/* New Allince Quest */}
+          <div className="bg-slate-950 border-2 border-amber-500/80 p-3.5 mb-4 text-left clip-chamfer-sm">
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-display text-sm font-bold text-amber-300">
+                New Allince
+              </span>
+              <span
+                className={`text-xs font-display px-2 py-0.5 clip-chamfer-sm font-black ${
+                  newAllianceUnlocked
+                    ? 'bg-emerald-500/20 border border-emerald-400 text-emerald-300'
+                    : 'bg-amber-500/20 border border-amber-400 text-amber-300'
+                }`}
+              >
+                {newAllianceUnlocked ? '✅ ПОЛУЧЕНО' : '🔒 НЕ ПОЛУЧЕНО'}
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              {[
+                { label: '1. Убить G-T 4.0 на Upgrade Titan TV Man', val: naGman4Tv, target: 3 },
+                { label: '2. Убить G-T 4.0 на Upgrade Titan Camera Man', val: naGman4Titan, target: 3 },
+                { label: '3. Убить G-T 4.0 на Upgrade Titan Speaker Man', val: naGman4Speaker, target: 3 },
+                { label: '4. Убить Astro Juggernaut', val: naJugg, target: 2 },
+                { label: '5. Убить Watch Man Of Doom', val: naWatchman, target: 1 },
+                { label: '6. Убить Astro Deteiner', val: naDetainer, target: 5 },
+                { label: '7. Убить Astro UFO', val: naAstroufo, target: 1 },
+              ].map((row, idx) => (
+                <div
+                  key={row.label}
+                  className={`${idx > 0 ? 'pt-2 border-t border-slate-800 ' : ''}flex items-center justify-between gap-2`}
+                >
+                  <span className="text-xs text-slate-300">{row.label}</span>
+                  <span
+                    className={`shrink-0 text-[11px] font-mono-num font-bold px-2 py-0.5 border ${
+                      row.val >= row.target
+                        ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                        : 'bg-slate-800 border-slate-600 text-slate-400'
+                    }`}
+                  >
+                    {row.val >= row.target ? `${row.target} / ${row.target} ✅` : `${row.val} / ${row.target}`}
+                  </span>
+                </div>
+              ))}
+
+              <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+                <span className="text-xs text-amber-200 font-semibold">
+                  + Квест «The Mafia»
+                </span>
+                <span
+                  className={`shrink-0 text-[11px] font-mono-num font-bold px-2 py-0.5 border ${
+                    mafiaUnlocked
+                      ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                      : 'bg-slate-800 border-slate-600 text-slate-400'
+                  }`}
+                >
+                  {mafiaUnlocked ? 'Выполнен ✅' : 'Требуется'}
+                </span>
+              </div>
+            </div>
+
+            {!newAllianceUnlocked && onSkipNewAllianceQuest && (
+              <div className="mt-3 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={onSkipNewAllianceQuest}
+                  disabled={!canSkipNewAlliance}
+                  className={`arcade-btn w-full py-1.5 font-display text-xs font-black uppercase clip-chamfer-sm flex items-center justify-center gap-1.5 ${
+                    canSkipNewAlliance
+                      ? 'bg-amber-400 hover:bg-amber-300 border border-amber-200 text-slate-950 cursor-pointer'
+                      : 'bg-slate-800 border border-slate-600 text-slate-400 cursor-not-allowed'
+                  }`}
+                >
+                  <span>⏩ СКИПНУТЬ КВЕСТ</span>
+                  <span className="font-mono-num">({NEW_ALLIANCE_SKIP_COST} 🪙)</span>
+                </button>
+              </div>
+            )}
+
+            <div className="mt-3 pt-2 border-t border-slate-800 text-[11px] text-amber-300 font-medium">
+              Награда: открывает Upgrade Skibidi Scientis (вместе с «The Mafia»)
             </div>
           </div>
 

@@ -23,6 +23,7 @@ import { TopHud } from './components/TopHud';
 import { FpsCounter } from './components/FpsCounter';
 import { SecretCodeModal } from './components/SecretCodeModal';
 import { AchievementsModal } from './components/AchievementsModal';
+import { LeaderboardModal } from './components/LeaderboardModal';
 import { SandboxCommandsModal } from './components/SandboxCommandsModal';
 import { SandboxConsole } from './components/SandboxConsole';
 import { parseSandboxCommand } from './utils/sandboxCommands';
@@ -74,6 +75,17 @@ import {
   addSkullKilledAny,
   isMafiaAchievementUnlocked,
   unlockMafiaAchievement,
+  NEW_ALLIANCE_SKIP_COST,
+  addNaGman4ByTvman,
+  addNaGman4ByTitan,
+  addNaGman4BySpeakerman,
+  addNaJuggernautAny,
+  addNaWatchmanAny,
+  addNaDetainerAny,
+  addNaAstroufoAny,
+  isNewAllianceQuestUnlocked,
+  unlockNewAllianceQuest,
+  incrementLocalWins,
   SaveAllCloudsResult,
   UserProfile,
 } from './utils/userProfile';
@@ -196,6 +208,7 @@ export default function App() {
   const phaseRef = useRef<GamePhase>('MENU');
   const [secretCodeModalOpen, setSecretCodeModalOpen] = useState(false);
   const [achievementsOpen, setAchievementsOpen] = useState(false);
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [isSandbox, setIsSandbox] = useState(false);
   const [sandboxChar, setSandboxChar] = useState<CharacterId>('videotaper');
   const [sandboxConsoleOpen, setSandboxConsoleOpen] = useState(false);
@@ -291,6 +304,14 @@ export default function App() {
         scientistKilledAny: snapshot.scientistKilledAny || 0,
         skullKilledAny: snapshot.skullKilledAny || 0,
         mafiaAchievementUnlocked: Boolean(snapshot.mafiaAchievementUnlocked),
+        naGman4ByTvman: snapshot.naGman4ByTvman || 0,
+        naGman4ByTitan: snapshot.naGman4ByTitan || 0,
+        naGman4BySpeakerman: snapshot.naGman4BySpeakerman || 0,
+        naJuggernautAny: snapshot.naJuggernautAny || 0,
+        naWatchmanAny: snapshot.naWatchmanAny || 0,
+        naDetainerAny: snapshot.naDetainerAny || 0,
+        naAstroufoAny: snapshot.naAstroufoAny || 0,
+        newAllianceQuestUnlocked: Boolean(snapshot.newAllianceQuestUnlocked),
         playtimeSeconds: snapshot.playtimeSeconds || 0,
         claimedGrantIds: snapshot.claimedGrantIds || [],
       });
@@ -379,6 +400,15 @@ export default function App() {
     if (!charDef || unlockedChars[charId]) return;
     if (charId === 'injured_speakerman' && !isInjuredSpeakermanAchievementUnlocked(userProfile.id)) return;
     if (charId === 'mafia' && !isMafiaAchievementUnlocked(userProfile.id, Boolean(unlockedChars['executioner']))) return;
+    if (
+      charId === 'upgrade_scientist' &&
+      !(
+        isNewAllianceQuestUnlocked(userProfile.id) &&
+        isMafiaAchievementUnlocked(userProfile.id, Boolean(unlockedChars['executioner']))
+      )
+    ) {
+      return;
+    }
     const price = charDef.coinPrice ?? 0;
     if (coins >= price) {
       if (charId === 'clockman') {
@@ -392,6 +422,11 @@ export default function App() {
       if (willUnlockMafia) {
         unlockMafiaAchievement(userProfile.id);
       }
+      const newAllianceDone = isNewAllianceQuestUnlocked(userProfile.id);
+      const willUnlockUpgradeScientist =
+        !unlockedChars.upgrade_scientist &&
+        newAllianceDone &&
+        (willUnlockMafia || isMafiaAchievementUnlocked(userProfile.id, Boolean(unlockedChars.executioner) || charId === 'executioner'));
       setCoins((prev) => {
         const next = Math.max(0, prev - price);
         setUnlockedChars((prevUnlocked) => {
@@ -403,6 +438,9 @@ export default function App() {
           ) {
             nextUnlocked.mafia = true;
             mafiaAchieved = true;
+          }
+          if (newAllianceDone && mafiaAchieved) {
+            nextUnlocked.upgrade_scientist = true;
           }
           const snapshot = buildLocalProfileSnapshot(userProfile.id);
           saveProfileEverywhere(userProfile.id, {
@@ -417,8 +455,11 @@ export default function App() {
         });
         return next;
       });
-      if (willUnlockMafia) {
-        setGrantBanner('🏆 Достижение «The Mafia» выполнено! Semi-Titan Mafia разблокирован!');
+      if (willUnlockUpgradeScientist) {
+        setGrantBanner('🏆 Квесты «New Allince» и «The Mafia» выполнены! Upgrade Skibidi Scientis разблокирован!');
+        setTimeout(() => setGrantBanner(null), 6500);
+      } else if (willUnlockMafia) {
+        setGrantBanner('🏆 Квест «The Mafia» выполнен! Semi-Titan Mafia разблокирован!');
         setTimeout(() => setGrantBanner(null), 6500);
       }
     }
@@ -444,6 +485,39 @@ export default function App() {
     });
     setGrantBanner('✅ Квест «Перегруженный Спикер» пропущен! Можно купить за 17500 🪙');
     setTimeout(() => setGrantBanner(null), 5500);
+  }, [coins, userProfile.id, unlockedChars, scheduleFirestoreAutoSave]);
+
+  const handleSkipNewAllianceQuest = useCallback(() => {
+    const skipCost = NEW_ALLIANCE_SKIP_COST;
+    if (isNewAllianceQuestUnlocked(userProfile.id)) return;
+    if (coins < skipCost) return;
+    unlockNewAllianceQuest(userProfile.id);
+    const mafiaDone = isMafiaAchievementUnlocked(userProfile.id, Boolean(unlockedChars.executioner));
+    const nextUnlockedChars = mafiaDone
+      ? { ...unlockedChars, upgrade_scientist: true }
+      : unlockedChars;
+    if (mafiaDone) {
+      setUnlockedChars((prev) => (prev.upgrade_scientist ? prev : { ...prev, upgrade_scientist: true }));
+    }
+    setCoins((prev) => {
+      const next = Math.max(0, prev - skipCost);
+      const snapshot = buildLocalProfileSnapshot(userProfile.id);
+      saveProfileEverywhere(userProfile.id, {
+        ...snapshot,
+        coins: next,
+        unlockedChars: nextUnlockedChars,
+        newAllianceQuestUnlocked: true,
+        updatedAt: Date.now(),
+      });
+      scheduleFirestoreAutoSave();
+      return next;
+    });
+    setGrantBanner(
+      mafiaDone
+        ? '🏆 Квест «New Allince» пропущен! Upgrade Skibidi Scientis разблокирован!'
+        : '✅ Квест «New Allince» пропущен! Для получения завершите ещё квест «The Mafia».'
+    );
+    setTimeout(() => setGrantBanner(null), 6000);
   }, [coins, userProfile.id, unlockedChars, scheduleFirestoreAutoSave]);
 
   const handleAddBonusCoins = useCallback((amount: number) => {
@@ -731,39 +805,100 @@ export default function App() {
             setHasUnsavedChanges(true);
           }
 
-          // "The Mafia" achievement: Executioner owned + Scientist x2 + Skull x5 (any character)
-          if (result.outcome === 'VICTORY' && (result.enemyId === 'scientist' || result.enemyId === 'skull')) {
+          // "The Mafia" & "New Allince" quests
+          if (result.outcome === 'VICTORY') {
             const currentUnlocked = loadUnlockedChars(userProfile.id);
             const hasExec = Boolean(currentUnlocked.executioner);
             const wasMafiaUnlocked = isMafiaAchievementUnlocked(userProfile.id, hasExec) && Boolean(currentUnlocked.mafia);
+            const wasNewAllianceUnlocked = isNewAllianceQuestUnlocked(userProfile.id);
+            const wasUpgradeScientistUnlocked = Boolean(currentUnlocked.upgrade_scientist);
+
+            let mafiaChanged = false;
             if (result.enemyId === 'scientist') {
               addScientistKilledAny(userProfile.id, 1);
+              mafiaChanged = true;
             } else if (result.enemyId === 'skull') {
               addSkullKilledAny(userProfile.id, 1);
+              mafiaChanged = true;
             }
-            const nowMafiaUnlocked = isMafiaAchievementUnlocked(userProfile.id, hasExec);
-            if (nowMafiaUnlocked) {
-              unlockMafiaAchievement(userProfile.id);
-              setUnlockedChars((prev) => (prev.mafia ? prev : { ...prev, mafia: true }));
-              if (!wasMafiaUnlocked) {
-                setGrantBanner('🏆 Достижение «The Mafia» выполнено! Semi-Titan Mafia разблокирован!');
+
+            let newAllianceChanged = false;
+            if (result.enemyId === 'gman4') {
+              if (result.charId === 'tvman') {
+                addNaGman4ByTvman(userProfile.id, 1);
+                newAllianceChanged = true;
+              } else if (result.charId === 'titan') {
+                addNaGman4ByTitan(userProfile.id, 1);
+                newAllianceChanged = true;
+              } else if (result.charId === 'speakerman') {
+                addNaGman4BySpeakerman(userProfile.id, 1);
+                newAllianceChanged = true;
+              }
+            } else if (result.enemyId === 'astrojuggernaut') {
+              addNaJuggernautAny(userProfile.id, 1);
+              newAllianceChanged = true;
+            } else if (result.enemyId === 'watchman') {
+              addNaWatchmanAny(userProfile.id, 1);
+              newAllianceChanged = true;
+            } else if (result.enemyId === 'detainer') {
+              addNaDetainerAny(userProfile.id, 1);
+              newAllianceChanged = true;
+            } else if (result.enemyId === 'astroufo') {
+              addNaAstroufoAny(userProfile.id, 1);
+              newAllianceChanged = true;
+            }
+
+            if (mafiaChanged || newAllianceChanged) {
+              const nowMafiaUnlocked = isMafiaAchievementUnlocked(userProfile.id, hasExec);
+              const nowNewAllianceUnlocked = isNewAllianceQuestUnlocked(userProfile.id);
+              const nowUpgradeScientistUnlocked = nowMafiaUnlocked && nowNewAllianceUnlocked;
+
+              if (nowMafiaUnlocked) {
+                unlockMafiaAchievement(userProfile.id);
+              }
+              if (nowNewAllianceUnlocked) {
+                unlockNewAllianceQuest(userProfile.id);
+              }
+              if (nowMafiaUnlocked || nowUpgradeScientistUnlocked) {
+                setUnlockedChars((prev) => ({
+                  ...prev,
+                  ...(nowMafiaUnlocked ? { mafia: true } : {}),
+                  ...(nowUpgradeScientistUnlocked ? { upgrade_scientist: true } : {}),
+                }));
+              }
+
+              if (nowUpgradeScientistUnlocked && !wasUpgradeScientistUnlocked) {
+                setGrantBanner('🏆 Квесты «New Allince» и «The Mafia» выполнены! Upgrade Skibidi Scientis разблокирован!');
+                setTimeout(() => setGrantBanner(null), 6500);
+              } else if (nowMafiaUnlocked && !wasMafiaUnlocked) {
+                setGrantBanner('🏆 Квест «The Mafia» выполнен! Semi-Titan Mafia разблокирован!');
+                setTimeout(() => setGrantBanner(null), 6500);
+              } else if (nowNewAllianceUnlocked && !wasNewAllianceUnlocked) {
+                setGrantBanner('✅ Квест «New Allince» выполнен! Осталось выполнить «The Mafia».');
                 setTimeout(() => setGrantBanner(null), 6500);
               }
+
+              const updatedSnapshot = buildLocalProfileSnapshot(userProfile.id);
+              saveProfileEverywhere(userProfile.id, {
+                ...updatedSnapshot,
+                unlockedChars: {
+                  ...updatedSnapshot.unlockedChars,
+                  ...(nowMafiaUnlocked ? { mafia: true } : {}),
+                  ...(nowUpgradeScientistUnlocked ? { upgrade_scientist: true } : {}),
+                },
+                mafiaAchievementUnlocked: Boolean(updatedSnapshot.mafiaAchievementUnlocked) || nowMafiaUnlocked,
+                newAllianceQuestUnlocked: Boolean(updatedSnapshot.newAllianceQuestUnlocked) || nowNewAllianceUnlocked,
+                updatedAt: Date.now(),
+              });
+              setHasUnsavedChanges(true);
             }
-            const updatedSnapshot = buildLocalProfileSnapshot(userProfile.id);
-            saveProfileEverywhere(userProfile.id, {
-              ...updatedSnapshot,
-              unlockedChars: nowMafiaUnlocked
-                ? { ...updatedSnapshot.unlockedChars, mafia: true }
-                : updatedSnapshot.unlockedChars,
-              mafiaAchievementUnlocked: Boolean(updatedSnapshot.mafiaAchievementUnlocked) || nowMafiaUnlocked,
-              updatedAt: Date.now(),
-            });
-            setHasUnsavedChanges(true);
           }
         }
-        if (result.outcome === 'VICTORY' && !result.pvpOpponentName) {
-          awardVictoryCoinRef.current(result.enemyId);
+        if (result.outcome === 'VICTORY') {
+          incrementLocalWins(userProfile.id);
+          if (!result.pvpOpponentName) {
+            awardVictoryCoinRef.current(result.enemyId);
+          }
         }
       }
     );
@@ -1203,6 +1338,8 @@ export default function App() {
         engine.triggerSkill(6);
       } else if (e.code === 'Digit8' || e.code === 'KeyZ') {
         engine.triggerSkill(7);
+      } else if (e.code === 'Digit9' || e.code === 'KeyG') {
+        engine.triggerSkill(8);
       } else if (e.code === 'Escape') {
         handleOpenMenu();
       }
@@ -1310,13 +1447,39 @@ export default function App() {
         (Boolean(mergedUnlocked.executioner) &&
           Math.max(currentSnapshot.scientistKilledAny || 0, parsed.scientistKilledAny || 0) >= 2 &&
           Math.max(currentSnapshot.skullKilledAny || 0, parsed.skullKilledAny || 0) >= 5),
+      naGman4ByTvman: Math.max(currentSnapshot.naGman4ByTvman || 0, parsed.naGman4ByTvman || 0),
+      naGman4ByTitan: Math.max(currentSnapshot.naGman4ByTitan || 0, parsed.naGman4ByTitan || 0),
+      naGman4BySpeakerman: Math.max(currentSnapshot.naGman4BySpeakerman || 0, parsed.naGman4BySpeakerman || 0),
+      naJuggernautAny: Math.max(currentSnapshot.naJuggernautAny || 0, parsed.naJuggernautAny || 0),
+      naWatchmanAny: Math.max(currentSnapshot.naWatchmanAny || 0, parsed.naWatchmanAny || 0),
+      naDetainerAny: Math.max(currentSnapshot.naDetainerAny || 0, parsed.naDetainerAny || 0),
+      naAstroufoAny: Math.max(currentSnapshot.naAstroufoAny || 0, parsed.naAstroufoAny || 0),
+      newAllianceQuestUnlocked:
+        Boolean(currentSnapshot.newAllianceQuestUnlocked) || Boolean(parsed.newAllianceQuestUnlocked),
       playtimeSeconds: Math.max(currentSnapshot.playtimeSeconds || 0, parsed.playtimeSeconds || 0),
       claimedGrantIds: currentSnapshot.claimedGrantIds,
       updatedAt: Date.now(),
     };
+    if (
+      mergedProfile.naGman4ByTvman >= 3 &&
+      mergedProfile.naGman4ByTitan >= 3 &&
+      mergedProfile.naGman4BySpeakerman >= 3 &&
+      mergedProfile.naJuggernautAny >= 2 &&
+      mergedProfile.naWatchmanAny >= 1 &&
+      mergedProfile.naDetainerAny >= 5 &&
+      mergedProfile.naAstroufoAny >= 1
+    ) {
+      mergedProfile.newAllianceQuestUnlocked = true;
+    }
     if (mergedProfile.mafiaAchievementUnlocked) {
       mergedProfile.unlockedChars.mafia = true;
       unlockMafiaAchievement(userProfile.id);
+    }
+    if (mergedProfile.newAllianceQuestUnlocked) {
+      unlockNewAllianceQuest(userProfile.id);
+      if (mergedProfile.mafiaAchievementUnlocked) {
+        mergedProfile.unlockedChars.upgrade_scientist = true;
+      }
     }
 
     await saveProfileEverywhere(userProfile.id, mergedProfile, true);
@@ -1753,8 +1916,10 @@ export default function App() {
         onToggleLandscape={handleToggleLandscape}
         onUnlockChar={handleUnlockChar}
         onSkipInjuredSpeakermanQuest={handleSkipInjuredSpeakermanQuest}
+        onSkipNewAllianceQuest={handleSkipNewAllianceQuest}
         onOpenSecretCode={() => setSecretCodeModalOpen(true)}
         onOpenAchievements={() => setAchievementsOpen(true)}
+        onOpenLeaderboards={() => setLeaderboardOpen(true)}
         onOpenSettings={handleOpenSettings}
         onOpenCoop={() => {
           setCoopError('');
@@ -1808,7 +1973,15 @@ export default function App() {
         coins={coins}
         unlockedChars={unlockedChars}
         onSkipInjuredSpeakermanQuest={handleSkipInjuredSpeakermanQuest}
+        onSkipNewAllianceQuest={handleSkipNewAllianceQuest}
         onClose={() => setAchievementsOpen(false)}
+      />
+
+      <LeaderboardModal
+        isOpen={leaderboardOpen}
+        userProfile={userProfile}
+        coins={coins}
+        onClose={() => setLeaderboardOpen(false)}
       />
 
       <ResultModal

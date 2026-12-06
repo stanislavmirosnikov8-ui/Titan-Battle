@@ -37,6 +37,7 @@ const ALLOWED_CHAR_IDS = new Set([
   'injured_titan',
   'injured_speakerman',
   'mafia',
+  'upgrade_scientist',
 ]);
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]+$/;
@@ -157,6 +158,14 @@ export interface FirestoreProfileData {
   scientistKilledAny: number;
   skullKilledAny: number;
   mafiaAchievementUnlocked: boolean;
+  naGman4ByTvman: number;
+  naGman4ByTitan: number;
+  naGman4BySpeakerman: number;
+  naJuggernautAny: number;
+  naWatchmanAny: number;
+  naDetainerAny: number;
+  naAstroufoAny: number;
+  newAllianceQuestUnlocked: boolean;
   playtimeSeconds: number;
   claimedGrantIds: string[];
   linkedGameIds: string[];
@@ -177,6 +186,13 @@ const remoteFloorCache = new Map<
     gman4KilledAny: number;
     scientistKilledAny: number;
     skullKilledAny: number;
+    naGman4ByTvman: number;
+    naGman4ByTitan: number;
+    naGman4BySpeakerman: number;
+    naJuggernautAny: number;
+    naWatchmanAny: number;
+    naDetainerAny: number;
+    naAstroufoAny: number;
     playtimeSeconds: number;
     juggernautKilledByTvman: boolean;
     tvmanAchievementUnlocked: boolean;
@@ -184,6 +200,7 @@ const remoteFloorCache = new Map<
     titanAchievementUnlocked: boolean;
     speakermanAchievementUnlocked: boolean;
     mafiaAchievementUnlocked: boolean;
+    newAllianceQuestUnlocked: boolean;
   }
 >();
 
@@ -245,6 +262,13 @@ export async function loadFirestoreProfile(uid: string): Promise<FirestoreLoadRe
         gman4KilledAny: 0,
         scientistKilledAny: 0,
         skullKilledAny: 0,
+        naGman4ByTvman: 0,
+        naGman4ByTitan: 0,
+        naGman4BySpeakerman: 0,
+        naJuggernautAny: 0,
+        naWatchmanAny: 0,
+        naDetainerAny: 0,
+        naAstroufoAny: 0,
         playtimeSeconds: 0,
         juggernautKilledByTvman: false,
         tvmanAchievementUnlocked: false,
@@ -252,6 +276,7 @@ export async function loadFirestoreProfile(uid: string): Promise<FirestoreLoadRe
         titanAchievementUnlocked: false,
         speakermanAchievementUnlocked: false,
         mafiaAchievementUnlocked: false,
+        newAllianceQuestUnlocked: false,
       });
       return { status: 'empty', profile: null };
     }
@@ -305,6 +330,14 @@ export async function loadFirestoreProfile(uid: string): Promise<FirestoreLoadRe
       scientistKilledAny: clampInt(raw.scientistKilledAny, 1_000_000),
       skullKilledAny: clampInt(raw.skullKilledAny, 1_000_000),
       mafiaAchievementUnlocked: Boolean(raw.mafiaAchievementUnlocked),
+      naGman4ByTvman: clampInt(raw.naGman4ByTvman, 1_000_000),
+      naGman4ByTitan: clampInt(raw.naGman4ByTitan, 1_000_000),
+      naGman4BySpeakerman: clampInt(raw.naGman4BySpeakerman, 1_000_000),
+      naJuggernautAny: clampInt(raw.naJuggernautAny, 1_000_000),
+      naWatchmanAny: clampInt(raw.naWatchmanAny, 1_000_000),
+      naDetainerAny: clampInt(raw.naDetainerAny, 1_000_000),
+      naAstroufoAny: clampInt(raw.naAstroufoAny, 1_000_000),
+      newAllianceQuestUnlocked: Boolean(raw.newAllianceQuestUnlocked),
       playtimeSeconds: clampInt(raw.playtimeSeconds),
       claimedGrantIds,
       linkedGameIds,
@@ -322,6 +355,13 @@ export async function loadFirestoreProfile(uid: string): Promise<FirestoreLoadRe
       gman4KilledAny: parsed.gman4KilledAny,
       scientistKilledAny: parsed.scientistKilledAny,
       skullKilledAny: parsed.skullKilledAny,
+      naGman4ByTvman: parsed.naGman4ByTvman,
+      naGman4ByTitan: parsed.naGman4ByTitan,
+      naGman4BySpeakerman: parsed.naGman4BySpeakerman,
+      naJuggernautAny: parsed.naJuggernautAny,
+      naWatchmanAny: parsed.naWatchmanAny,
+      naDetainerAny: parsed.naDetainerAny,
+      naAstroufoAny: parsed.naAstroufoAny,
       playtimeSeconds: parsed.playtimeSeconds,
       juggernautKilledByTvman: parsed.juggernautKilledByTvman,
       tvmanAchievementUnlocked: parsed.tvmanAchievementUnlocked,
@@ -329,6 +369,7 @@ export async function loadFirestoreProfile(uid: string): Promise<FirestoreLoadRe
       titanAchievementUnlocked: parsed.titanAchievementUnlocked,
       speakermanAchievementUnlocked: parsed.speakermanAchievementUnlocked,
       mafiaAchievementUnlocked: parsed.mafiaAchievementUnlocked,
+      newAllianceQuestUnlocked: parsed.newAllianceQuestUnlocked,
     });
 
     return { status: 'ok', profile: parsed };
@@ -419,6 +460,37 @@ export async function saveFirestoreProfile(
   const mafiaAchievementUnlocked = Boolean(
     floor?.mafiaAchievementUnlocked || profile.mafiaAchievementUnlocked
   );
+  const naGman4ByTvman = Math.max(
+    floor?.naGman4ByTvman || 0,
+    clampInt(profile.naGman4ByTvman, 1_000_000)
+  );
+  const naGman4ByTitan = Math.max(
+    floor?.naGman4ByTitan || 0,
+    clampInt(profile.naGman4ByTitan, 1_000_000)
+  );
+  const naGman4BySpeakerman = Math.max(
+    floor?.naGman4BySpeakerman || 0,
+    clampInt(profile.naGman4BySpeakerman, 1_000_000)
+  );
+  const naJuggernautAny = Math.max(
+    floor?.naJuggernautAny || 0,
+    clampInt(profile.naJuggernautAny, 1_000_000)
+  );
+  const naWatchmanAny = Math.max(
+    floor?.naWatchmanAny || 0,
+    clampInt(profile.naWatchmanAny, 1_000_000)
+  );
+  const naDetainerAny = Math.max(
+    floor?.naDetainerAny || 0,
+    clampInt(profile.naDetainerAny, 1_000_000)
+  );
+  const naAstroufoAny = Math.max(
+    floor?.naAstroufoAny || 0,
+    clampInt(profile.naAstroufoAny, 1_000_000)
+  );
+  const newAllianceQuestUnlocked = Boolean(
+    floor?.newAllianceQuestUnlocked || profile.newAllianceQuestUnlocked
+  );
   const coins = clampInt(profile.coins);
 
   const mutableFields = {
@@ -440,6 +512,14 @@ export async function saveFirestoreProfile(
     scientistKilledAny,
     skullKilledAny,
     mafiaAchievementUnlocked,
+    naGman4ByTvman,
+    naGman4ByTitan,
+    naGman4BySpeakerman,
+    naJuggernautAny,
+    naWatchmanAny,
+    naDetainerAny,
+    naAstroufoAny,
+    newAllianceQuestUnlocked,
     playtimeSeconds,
     claimedGrantIds,
     updatedAt: serverTimestamp(),
@@ -468,6 +548,13 @@ export async function saveFirestoreProfile(
       gman4KilledAny,
       scientistKilledAny,
       skullKilledAny,
+      naGman4ByTvman,
+      naGman4ByTitan,
+      naGman4BySpeakerman,
+      naJuggernautAny,
+      naWatchmanAny,
+      naDetainerAny,
+      naAstroufoAny,
       playtimeSeconds,
       juggernautKilledByTvman,
       tvmanAchievementUnlocked,
@@ -475,6 +562,7 @@ export async function saveFirestoreProfile(
       titanAchievementUnlocked,
       speakermanAchievementUnlocked,
       mafiaAchievementUnlocked,
+      newAllianceQuestUnlocked,
     });
     return { ok: true };
   } catch (error) {

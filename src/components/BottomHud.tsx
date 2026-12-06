@@ -276,6 +276,34 @@ export const BottomHud: React.FC<BottomHudProps> = ({
               )}
             </div>
           )}
+        {charId === 'upgrade_scientist' &&
+          (hud.upgradeScientistReflectActive ||
+            hud.upgradeScientistLaserActive ||
+            (hud.upgradeScientistSoundBlastRemaining ?? 0) > 0 ||
+            (hud.upgradeScientistMafiaCount ?? 0) > 0) && (
+            <div className="flex flex-wrap justify-end gap-1">
+              {hud.upgradeScientistReflectActive && (
+                <div className="px-2 py-0.5 bg-sky-500/25 border border-sky-400/85 text-[10px] font-display font-bold text-sky-100 tracking-wide uppercase">
+                  🛡️ Отбитие ВКЛ (захват: {hud.upgradeScientistReflectCount ?? 0} · ПКМ/Q вернуть)
+                </div>
+              )}
+              {hud.upgradeScientistLaserActive && (
+                <div className="px-2 py-0.5 bg-yellow-500/25 border border-yellow-400/85 text-[10px] font-display font-bold text-yellow-100 tracking-wide uppercase">
+                  ⚡ 3 Лазера ВКЛ (18/0.1с · E/3 выкл)
+                </div>
+              )}
+              {(hud.upgradeScientistSoundBlastRemaining ?? 0) > 0 && (
+                <div className="px-2 py-0.5 bg-rose-600/30 border border-rose-400/85 text-[10px] font-display font-bold text-rose-100 tracking-wide uppercase">
+                  🔊 Звуковой взрыв: {(hud.upgradeScientistSoundBlastRemaining ?? 0).toFixed(1)}с
+                </div>
+              )}
+              {(hud.upgradeScientistMafiaCount ?? 0) > 0 && (
+                <div className="px-2 py-0.5 bg-lime-500/25 border border-lime-400/85 text-[10px] font-display font-bold text-lime-200 tracking-wide uppercase">
+                  🕶️ Мафия на карте: {hud.upgradeScientistMafiaCount}/3
+                </div>
+              )}
+            </div>
+          )}
         <div className="flex flex-wrap justify-end gap-1 sm:gap-1.5">
           {skills.map((skill, idx) => {
             const cd = hud.cooldowns[idx] ?? 0;
@@ -313,6 +341,12 @@ export const BottomHud: React.FC<BottomHudProps> = ({
               charId === 'mafia' && idx === 4 && Boolean(hud.mafiaLasersActive);
             const isMafiaSpinActive =
               charId === 'mafia' && idx === 5 && (hud.mafiaSpinRemaining ?? 0) > 0;
+            const isUscReflectToggleOn =
+              charId === 'upgrade_scientist' && idx === 1 && Boolean(hud.upgradeScientistReflectActive);
+            const isUscLaserToggleOn =
+              charId === 'upgrade_scientist' && idx === 2 && Boolean(hud.upgradeScientistLaserActive);
+            const isUscSoundActive =
+              charId === 'upgrade_scientist' && idx === 3 && (hud.upgradeScientistSoundBlastRemaining ?? 0) > 0;
             const isToggleActive =
               isSpeakerCoreToggleOn ||
               isInjuredSpeakerCoreToggleOn ||
@@ -320,7 +354,9 @@ export const BottomHud: React.FC<BottomHudProps> = ({
               isInjuredAbsorbToggleOn ||
               isExecEnergyBlockToggleOn ||
               isMafiaSprayToggleOn ||
-              isMafiaLasersToggleOn;
+              isMafiaLasersToggleOn ||
+              isUscReflectToggleOn ||
+              isUscLaserToggleOn;
             const isJetpackRestricted =
               (charId === 'speakerman' && Boolean(hud.speakermanJetpackActive) && idx !== 2 && idx !== 4) ||
               (charId === 'executioner' && Boolean(hud.execEnergyBlockActive) && idx !== 5) ||
@@ -357,10 +393,11 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                     isSpeakerCoreToggleOn ||
                     isInjuredSpeakerCoreToggleOn ||
                     isInjuredSpeakerChannelActive ||
+                    isUscSoundActive ||
                     isYouAreMineActive ||
                     isExecEnergyBlockToggleOn
                       ? '#f87171'
-                    : isInjuredTitanLaserToggleOn
+                    : isInjuredTitanLaserToggleOn || isUscReflectToggleOn
                       ? '#38bdf8'
                       : isInjuredHasOrb
                         ? charId === 'injured_titan'
@@ -374,7 +411,7 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                             ? '#4ade80'
                             : isMafiaSprayToggleOn || isMafiaSpinActive
                               ? '#a3e635'
-                              : isMafiaLasersToggleOn
+                              : isMafiaLasersToggleOn || isUscLaserToggleOn
                                 ? '#facc15'
                                 : isClockTimeStopActive
                                   ? '#cbd5e1'
@@ -394,10 +431,11 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                   isSpeakerCoreToggleOn ||
                   isInjuredSpeakerCoreToggleOn ||
                   isInjuredSpeakerChannelActive ||
+                  isUscSoundActive ||
                   isYouAreMineActive ||
                   isExecEnergyBlockToggleOn
                     ? 'ring-2 ring-red-400/60 animate-pulse'
-                    : isInjuredTitanLaserToggleOn
+                    : isInjuredTitanLaserToggleOn || isUscReflectToggleOn
                       ? 'ring-2 ring-sky-400/70 animate-pulse'
                       : isInjuredHasOrb
                         ? charId === 'injured_titan'
@@ -411,7 +449,7 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                             ? 'ring-2 ring-emerald-400/60 animate-pulse'
                             : isMafiaSprayToggleOn || isMafiaSpinActive
                               ? 'ring-2 ring-lime-400/75 animate-pulse'
-                              : isMafiaLasersToggleOn
+                              : isMafiaLasersToggleOn || isUscLaserToggleOn
                                 ? 'ring-2 ring-yellow-400/75 animate-pulse'
                                 : isClockTimeStopActive
                                   ? 'ring-2 ring-slate-300/60 animate-pulse'
@@ -448,6 +486,7 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                     active={
                       isToggleActive ||
                       isInjuredSpeakerChannelActive ||
+                      isUscSoundActive ||
                       isClockTimeStopActive ||
                       isTvmanAbsorbActive ||
                       isMafiaSpinActive
@@ -470,19 +509,21 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                       ? 'Сломана'
                       : isInjuredHasOrb
                         ? 'БРОСИТЬ'
-                        : isMafiaSprayToggleOn || isMafiaLasersToggleOn
-                          ? 'ВКЛ'
-                          : isToggleActive
-                            ? 'ВЫКЛ'
-                            : isMafiaSpinActive
-                              ? `${(hud.mafiaSpinRemaining ?? 0).toFixed(1)}с`
-                              : isTvmanAbsorbActive || isInjuredSpeakerChannelActive
-                                ? 'АКТИВ'
-                                : onCooldown
-                                  ? `${cd.toFixed(1)}с`
-                                  : isJetpackRestricted
-                                    ? 'Блок'
-                                    : skill.shortLabel}
+                        : isUscReflectToggleOn
+                          ? 'ВЕРНУТЬ'
+                          : isMafiaSprayToggleOn || isMafiaLasersToggleOn
+                            ? 'ВКЛ'
+                            : isToggleActive
+                              ? 'ВЫКЛ'
+                              : isMafiaSpinActive
+                                ? `${(hud.mafiaSpinRemaining ?? 0).toFixed(1)}с`
+                                : isTvmanAbsorbActive || isInjuredSpeakerChannelActive || isUscSoundActive
+                                  ? 'АКТИВ'
+                                  : onCooldown
+                                    ? `${cd.toFixed(1)}с`
+                                    : isJetpackRestricted
+                                      ? 'Блок'
+                                      : skill.shortLabel}
                 </span>
               </button>
             );

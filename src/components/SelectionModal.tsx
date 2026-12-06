@@ -16,6 +16,15 @@ import {
   loadScientistKilledAny,
   loadSkullKilledAny,
   isMafiaAchievementUnlocked,
+  loadNaGman4ByTvman,
+  loadNaGman4ByTitan,
+  loadNaGman4BySpeakerman,
+  loadNaJuggernautAny,
+  loadNaWatchmanAny,
+  loadNaDetainerAny,
+  loadNaAstroufoAny,
+  isNewAllianceQuestUnlocked,
+  NEW_ALLIANCE_SKIP_COST,
 } from '../utils/userProfile';
 
 interface PreviewCanvasProps {
@@ -157,8 +166,10 @@ interface SelectionModalProps {
   onToggleLandscape: () => void;
   onUnlockChar: (charId: CharacterId) => void;
   onSkipInjuredSpeakermanQuest?: () => void;
+  onSkipNewAllianceQuest?: () => void;
   onOpenSecretCode: () => void;
   onOpenAchievements: () => void;
+  onOpenLeaderboards?: () => void;
   onOpenSettings?: () => void;
   onOpenCoop?: () => void;
   onOpenPvp?: () => void;
@@ -184,8 +195,10 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
   onToggleLandscape,
   onUnlockChar,
   onSkipInjuredSpeakermanQuest,
+  onSkipNewAllianceQuest,
   onOpenSecretCode,
   onOpenAchievements,
+  onOpenLeaderboards,
   onOpenSettings,
   onOpenCoop,
   onOpenPvp,
@@ -273,10 +286,20 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                 type="button"
                 onClick={onOpenAchievements}
                 className="arcade-btn px-2.5 py-1 bg-purple-950/70 hover:bg-purple-900 border-2 border-purple-400 text-purple-200 text-xs font-bold cursor-pointer shrink-0 shadow-[2px_2px_0px_#020617]"
-                title="Открыть достижения"
+                title="Открыть квесты"
               >
-                🏆 Отчивки
+                📜 Квесты
               </button>
+              {onOpenLeaderboards && (
+                <button
+                  type="button"
+                  onClick={onOpenLeaderboards}
+                  className="arcade-btn px-2.5 py-1 bg-amber-950/70 hover:bg-amber-900 border-2 border-amber-400 text-amber-200 text-xs font-bold cursor-pointer shrink-0 shadow-[2px_2px_0px_#020617]"
+                  title="Открыть лидерборды (топ-10 игроков по монетам и победам)"
+                >
+                  👑 Лидерборды
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onToggleLandscape}
@@ -552,7 +575,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                         className="bg-lime-950/35 border border-lime-500/45 px-2 py-1.5 text-[10px] space-y-1"
                       >
                         <div className="flex items-center justify-between gap-1 text-lime-300 font-display font-bold">
-                          <span className="truncate">🏆 Достижение «The Mafia»</span>
+                          <span className="truncate">📜 Квест «The Mafia»</span>
                         </div>
                         <div className="grid grid-cols-1 gap-0.5 text-[9.5px] font-mono-num text-slate-300">
                           <span className={hasExec ? 'text-emerald-300' : ''}>
@@ -565,6 +588,60 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                             • Skull Toilet: {skullAny >= 5 ? '5/5 ✅' : `${skullAny}/5`}
                           </span>
                         </div>
+                      </div>
+                    );
+                  })()}
+
+                  {char.id === 'upgrade_scientist' && !isUnlocked && (() => {
+                    const uid = userProfile?.id ?? 'guest';
+                    const mafiaDone = isMafiaAchievementUnlocked(uid, Boolean(unlockedChars['executioner']));
+                    const newAllianceDone = isNewAllianceQuestUnlocked(uid);
+                    const canSkipNa = coins >= NEW_ALLIANCE_SKIP_COST;
+                    const g4Tv = Math.min(3, loadNaGman4ByTvman(uid));
+                    const g4Titan = Math.min(3, loadNaGman4ByTitan(uid));
+                    const g4Speaker = Math.min(3, loadNaGman4BySpeakerman(uid));
+                    const jugg = Math.min(2, loadNaJuggernautAny(uid));
+                    const watch = Math.min(1, loadNaWatchmanAny(uid));
+                    const det = Math.min(5, loadNaDetainerAny(uid));
+                    const ufo = Math.min(1, loadNaAstroufoAny(uid));
+                    return (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="bg-amber-950/35 border border-amber-500/45 px-2 py-1.5 text-[10px] space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-1 text-amber-300 font-display font-bold">
+                          <span className="truncate">📜 New Allince + The Mafia</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[9.5px] font-mono-num text-slate-300">
+                          <span className={g4Tv >= 3 ? 'text-emerald-300' : ''}>G-T4 (TV): {g4Tv}/3</span>
+                          <span className={g4Titan >= 3 ? 'text-emerald-300' : ''}>G-T4 (Cam): {g4Titan}/3</span>
+                          <span className={g4Speaker >= 3 ? 'text-emerald-300' : ''}>G-T4 (Spk): {g4Speaker}/3</span>
+                          <span className={jugg >= 2 ? 'text-emerald-300' : ''}>Jugg: {jugg}/2</span>
+                          <span className={watch >= 1 ? 'text-emerald-300' : ''}>WatchMan: {watch}/1</span>
+                          <span className={det >= 5 ? 'text-emerald-300' : ''}>Deteiner: {det}/5</span>
+                          <span className={ufo >= 1 ? 'text-emerald-300' : ''}>Astro UFO: {ufo}/1</span>
+                          <span className={mafiaDone ? 'text-emerald-300' : 'text-amber-200'}>
+                            The Mafia: {mafiaDone ? '✅' : '🔒'}
+                          </span>
+                        </div>
+                        {!newAllianceDone && onSkipNewAllianceQuest && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSkipNewAllianceQuest();
+                            }}
+                            disabled={!canSkipNa}
+                            className={`arcade-btn w-full py-1 font-display text-[10px] uppercase flex items-center justify-center gap-1 ${
+                              canSkipNa
+                                ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer'
+                                : 'bg-slate-800 border border-slate-600 text-slate-400 cursor-not-allowed'
+                            }`}
+                          >
+                            <span>⏩ Скипнуть New Allince</span>
+                            <span className="font-mono-num font-black">({NEW_ALLIANCE_SKIP_COST} 🪙)</span>
+                          </button>
+                        )}
                       </div>
                     );
                   })()}
@@ -599,7 +676,31 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                               : 'bg-slate-800 border border-slate-600 text-slate-400 cursor-not-allowed'
                           }`}
                         >
-                          {mafiaDone ? '🏆 ПОЛУЧИТЬ (БЕСПЛАТНО)' : '🔒 ЗА ДОСТИЖЕНИЕ'}
+                          {mafiaDone ? '🏆 ПОЛУЧИТЬ (БЕСПЛАТНО)' : '🔒 ЗА КВЕСТ'}
+                        </button>
+                      );
+                    })()
+                  ) : char.id === 'upgrade_scientist' ? (
+                    (() => {
+                      const uid = userProfile?.id ?? 'guest';
+                      const bothDone =
+                        isNewAllianceQuestUnlocked(uid) &&
+                        isMafiaAchievementUnlocked(uid, Boolean(unlockedChars['executioner']));
+                      return (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (bothDone) onUnlockChar('upgrade_scientist');
+                          }}
+                          disabled={!bothDone}
+                          className={`arcade-btn w-full py-1.5 font-display text-xs tracking-wider uppercase flex items-center justify-center gap-1.5 ${
+                            bothDone
+                              ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer'
+                              : 'bg-slate-800 border border-slate-600 text-slate-400 cursor-not-allowed'
+                          }`}
+                        >
+                          {bothDone ? '🏆 ПОЛУЧИТЬ (БЕСПЛАТНО)' : '🔒 ЗА КВЕСТЫ'}
                         </button>
                       );
                     })()

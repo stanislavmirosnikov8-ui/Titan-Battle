@@ -38,6 +38,7 @@ const VALID_CHARACTER_IDS = new Set<CharacterId>([
   'injured_titan',
   'injured_speakerman',
   'mafia',
+  'upgrade_scientist',
 ]);
 
 const P2P_ICE_SERVERS: RTCIceServer[] = [

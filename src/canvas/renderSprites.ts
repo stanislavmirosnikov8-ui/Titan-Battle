@@ -44,6 +44,12 @@ export type AttackAnimKind =
   | 'mafia_acid_shot'
   | 'mafia_acid_spam'
   | 'mafia_spin'
+  | 'usc_claw'
+  | 'usc_reflect'
+  | 'usc_laser'
+  | 'usc_sound_blast'
+  | 'usc_mafia_help'
+  | 'usc_teleport_hands'
   | 'flame'
   | 'energy_block';
 
@@ -133,6 +139,9 @@ export interface SpriteRenderOptions {
   mafiaAcidSprayActive?: boolean;
   mafiaLasersActive?: boolean;
   mafiaSpinActive?: boolean;
+  upgradeScientistReflectActive?: boolean;
+  upgradeScientistLaserActive?: boolean;
+  upgradeScientistGrabActive?: boolean;
 }
 
 function lobbyGagProgress(
@@ -1625,6 +1634,315 @@ function getMafiaPoseParams(radius: number, opts: SpriteRenderOptions) {
   };
 }
 
+function getUpgradeScientistPoseParams(radius: number, opts: SpriteRenderOptions) {
+  const angle = opts.angle ?? 0;
+  const time = opts.time ?? 0;
+  const walkPhase = opts.walkPhase ?? 0;
+  const isMoving = opts.isMoving ?? false;
+  const attackSwing = opts.attackSwing ?? 0;
+  const attackKind = opts.attackKind ?? 'none';
+  const castAnim = opts.castAnim ?? 0;
+  const reflectActive = Boolean(opts.upgradeScientistReflectActive);
+  const laserActive = Boolean(opts.upgradeScientistLaserActive);
+  const grabActive = Boolean(opts.upgradeScientistGrabActive);
+  const soundBlastProgress = opts.speakerSoundBlastProgress ?? 0;
+
+  // Matches cleaned trimmed dimensions of Upgrade Skibidi Scientis PNG (106x113)
+  const sw = 106;
+  const sh = 113;
+  const targetH = radius * 2.58;
+  const sc = targetH / sh;
+  const s = radius / 48;
+  const midX = 53;
+  const ox = -midX * sc;
+  const oy = -targetH * 0.5;
+
+  const facingLeft = Math.cos(angle) < 0;
+  const idleBreathe = Math.sin(time * 3.0) * 1.3 * s;
+  const idleBob = Math.sin(time * 2.4) * 1.6 * s;
+  const stepBounce = isMoving ? Math.abs(Math.sin(walkPhase)) * 5.0 * s : -idleBob;
+
+  const clawActive = attackKind === 'usc_claw' && attackSwing > 0;
+  const clawProg = clawActive ? 1 - attackSwing : 0;
+
+  let bodyLean = isMoving ? 0.07 : 0.015 * Math.sin(time * 1.8);
+  if (soundBlastProgress > 0) {
+    if (soundBlastProgress < 0.19) {
+      bodyLean = -0.18 * (soundBlastProgress / 0.19);
+    } else if (soundBlastProgress < 0.30) {
+      const u = (soundBlastProgress - 0.19) / 0.11;
+      bodyLean = -0.18 + 0.4 * u;
+    } else {
+      bodyLean = 0.22 * (1 - (soundBlastProgress - 0.30) / 0.70);
+    }
+  } else if (clawActive) {
+    bodyLean = clawProg < 0.25 ? -0.1 * (clawProg / 0.25) : 0.22 * Math.sin(((clawProg - 0.25) / 0.75) * Math.PI);
+  } else if (reflectActive || laserActive) {
+    bodyLean = 0.05;
+  }
+
+  const cosA = Math.cos(angle);
+  const sinA = Math.sin(angle);
+  const localAim = Math.atan2(sinA, facingLeft ? -cosA : cosA);
+  const clampedAim = Math.max(-0.95, Math.min(0.95, localAim));
+  const aimArmRot = clampedAim - Math.PI / 2 - bodyLean;
+
+  let leftArmRot = 0.04 + Math.sin(time * 2.1) * 0.03;
+  let rightArmRot = -0.04 - Math.sin(time * 2.1) * 0.03;
+  let leftThrustX = 0;
+  let leftThrustY = 0;
+  let rightThrustX = 0;
+  let rightThrustY = 0;
+
+  if (soundBlastProgress > 0) {
+    if (soundBlastProgress < 0.19) {
+      const u = soundBlastProgress / 0.19;
+      leftArmRot = -2.35 * u;
+      rightArmRot = 2.35 * u;
+    } else if (soundBlastProgress < 0.30) {
+      const u = (soundBlastProgress - 0.19) / 0.11;
+      leftArmRot = -2.35 + 2.8 * u;
+      rightArmRot = 2.35 - 2.8 * u;
+      leftThrustY = 6 * sc * u;
+      rightThrustY = 6 * sc * u;
+    } else {
+      const u = (soundBlastProgress - 0.30) / 0.70;
+      leftArmRot = 0.45 * (1 - u * 0.55);
+      rightArmRot = -0.45 * (1 - u * 0.55);
+    }
+  } else if (clawActive) {
+    if (clawProg < 0.25) {
+      const u = clawProg / 0.25;
+      rightArmRot = 0.9 * u;
+      leftArmRot = -0.4 * u;
+    } else {
+      const u = (clawProg - 0.25) / 0.75;
+      const thrust = 26 * sc * Math.sin(u * Math.PI);
+      rightArmRot = aimArmRot;
+      rightThrustX = Math.cos(clampedAim - bodyLean) * thrust;
+      rightThrustY = Math.sin(clampedAim - bodyLean) * thrust;
+      leftArmRot = 0.45 * (1 - u);
+    }
+  } else if (grabActive) {
+    leftArmRot = aimArmRot * 0.85;
+    rightArmRot = aimArmRot * 0.85;
+    const reach = 14 * sc;
+    leftThrustX = Math.cos(clampedAim - bodyLean) * reach;
+    leftThrustY = Math.sin(clampedAim - bodyLean) * reach;
+    rightThrustX = Math.cos(clampedAim - bodyLean) * reach;
+    rightThrustY = Math.sin(clampedAim - bodyLean) * reach;
+  } else if (attackKind === 'usc_teleport_hands' && castAnim > 0) {
+    const u = Math.sin(castAnim * Math.PI);
+    leftArmRot = 0.65 * u;
+    rightArmRot = -0.65 * u;
+  } else if (reflectActive) {
+    leftArmRot = 0.52 + Math.sin(time * 10) * 0.05;
+    rightArmRot = -0.52 - Math.sin(time * 10) * 0.05;
+  } else if (attackKind === 'usc_mafia_help' && castAnim > 0) {
+    const u = Math.sin(castAnim * Math.PI);
+    rightArmRot = -1.65 * u;
+    leftArmRot = 0.25 * u;
+  } else if (isMoving) {
+    leftArmRot = Math.sin(walkPhase) * 0.42;
+    rightArmRot = -Math.sin(walkPhase) * 0.42;
+  }
+
+  const rotOffset = (dx: number, dy: number, rot: number) => {
+    const c = Math.cos(rot);
+    const sn = Math.sin(rot);
+    return { x: dx * c - dy * sn, y: dx * sn + dy * c };
+  };
+
+  // Shoulders for claw arms (centered at top of white coat sleeves)
+  const backShoulder = { x: ox + 26 * sc, y: oy + 58 * sc + idleBreathe * 0.35 };
+  const frontShoulder = { x: ox + 80 * sc, y: oy + 58 * sc + idleBreathe * 0.35 };
+
+  // Claw tips in sprite: L=(14, 93), R=(92, 93)
+  const bTipOff = rotOffset((14 - 26) * sc, (93 - 58) * sc, leftArmRot);
+  const fTipOff = rotOffset((92 - 80) * sc, (93 - 58) * sc, rightArmRot);
+  const backHandLocal = {
+    x: backShoulder.x + leftThrustX + bTipOff.x,
+    y: backShoulder.y + leftThrustY + bTipOff.y,
+  };
+  const frontHandLocal = {
+    x: frontShoulder.x + rightThrustX + fTipOff.x,
+    y: frontShoulder.y + rightThrustY + fTipOff.y,
+  };
+
+  // Shoulder laser mounts: pivots at (29, 31) and (77, 31); laser cores at (8, 13) and (97, 13)
+  const leftPodPivot = { x: ox + 29 * sc, y: oy + 31 * sc + idleBreathe * 0.45 };
+  const rightPodPivot = { x: ox + 77 * sc, y: oy + 31 * sc + idleBreathe * 0.45 };
+  const podPulseRot = laserActive ? Math.sin(time * 28) * 0.04 + clampedAim * 0.14 : Math.sin(time * 2.2) * 0.025;
+  const leftPodRot = podPulseRot;
+  const rightPodRot = laserActive ? -Math.sin(time * 28) * 0.04 + clampedAim * 0.14 : -Math.sin(time * 2.2) * 0.025;
+
+  const lPodOff = rotOffset((8 - 29) * sc, (13 - 31) * sc, leftPodRot);
+  const rPodOff = rotOffset((97 - 77) * sc, (13 - 31) * sc, rightPodRot);
+  const leftPodLaserLocal = { x: leftPodPivot.x + lPodOff.x, y: leftPodPivot.y + lPodOff.y };
+  const rightPodLaserLocal = { x: rightPodPivot.x + rPodOff.x, y: rightPodPivot.y + rPodOff.y };
+
+  // Head pivot (53, 27) and head red/gold laser core (53, 13)
+  const headPivot = { x: ox + 53 * sc, y: oy + 27 * sc + idleBreathe * 0.5 };
+  const headTilt = clampedAim * 0.12 + Math.sin(time * 2.0) * 0.02;
+  const headCoreOff = rotOffset(0, (13 - 27) * sc, headTilt);
+  const headLaserLocal = { x: headPivot.x + headCoreOff.x, y: headPivot.y + headCoreOff.y };
+
+  // Chest center
+  const coreLocal = { x: ox + 53 * sc, y: oy + 45 * sc + idleBreathe * 0.4 };
+
+  return {
+    s,
+    sc,
+    sw,
+    sh,
+    ox,
+    oy,
+    idleBreathe,
+    facingLeft,
+    stepBounce,
+    bodyLean,
+    clampedAim,
+    reflectActive,
+    laserActive,
+    grabActive,
+    soundBlastProgress,
+    leftArmRot,
+    rightArmRot,
+    leftThrustX,
+    leftThrustY,
+    rightThrustX,
+    rightThrustY,
+    backShoulder,
+    frontShoulder,
+    backHandLocal,
+    frontHandLocal,
+    leftPodPivot,
+    rightPodPivot,
+    leftPodRot,
+    rightPodRot,
+    leftPodLaserLocal,
+    rightPodLaserLocal,
+    headPivot,
+    headTilt,
+    headLaserLocal,
+    coreLocal,
+  };
+}
+
+export function getUpgradeScientistLaserOrigins(
+  x: number,
+  y: number,
+  radius: number,
+  opts: SpriteRenderOptions
+): [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }] {
+  const effRadius = radius * (opts.scaleMultiplier ?? 1);
+  const p = getUpgradeScientistPoseParams(effRadius, opts);
+  return [
+    toWorldPoint(x, y - p.stepBounce, p.facingLeft, p.bodyLean, p.leftPodLaserLocal.x, p.leftPodLaserLocal.y),
+    toWorldPoint(x, y - p.stepBounce, p.facingLeft, p.bodyLean, p.rightPodLaserLocal.x, p.rightPodLaserLocal.y),
+    toWorldPoint(x, y - p.stepBounce, p.facingLeft, p.bodyLean, p.headLaserLocal.x, p.headLaserLocal.y),
+  ];
+}
+
+export function drawUpgradeScientistTeleportGrab(
+  ctx: CanvasRenderingContext2D,
+  opts: {
+    sourceX: number;
+    sourceY: number;
+    portalX: number;
+    portalY: number;
+    strikeAngle: number;
+    grabProgress: number; // 0..1 during claw grab behind target
+    time: number;
+  }
+) {
+  const { sourceX, sourceY, portalX, portalY, strikeAngle, grabProgress, time } = opts;
+  const openScale =
+    grabProgress < 0.22
+      ? grabProgress / 0.22
+      : grabProgress > 0.78
+        ? Math.max(0.08, (1 - grabProgress) / 0.22)
+        : 1;
+  const thrust = Math.sin(Math.min(1, Math.max(0, grabProgress)) * Math.PI);
+
+  const drawPortalRing = (px: number, py: number, ang: number, rSize: number) => {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(ang);
+    ctx.scale(Math.max(0.08, openScale) * 0.46, Math.max(0.08, openScale));
+    ctx.globalCompositeOperation = 'lighter';
+    const pulse = 1 + Math.sin(time * 24) * 0.07;
+
+    ctx.globalAlpha = 0.36;
+    ctx.fillStyle = '#f97316';
+    ctx.beginPath();
+    ctx.arc(0, 0, rSize * 1.25 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = 0.94;
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, rSize * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, rSize * 0.74 * pulse, time * 14, time * 14 + Math.PI * 1.45);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  // 1. Entry portal right in front of Upgrade Skibidi Scientis (arms plunge into this)
+  drawPortalRing(sourceX, sourceY, strikeAngle + Math.PI, 44);
+
+  // 2. Exit portal behind enemy + emerging twin mechanical claws grabbing the enemy
+  drawPortalRing(portalX, portalY, strikeAngle, 58);
+
+  ctx.save();
+  ctx.translate(portalX, portalY);
+  ctx.rotate(strikeAngle);
+
+  // Clip emerging twin claws so they exit cleanly from the portal
+  ctx.beginPath();
+  ctx.rect(-6, -92, 230, 184);
+  ctx.clip();
+
+  const reach = thrust * 82;
+  const loaded = getLoadedSprite('upgrade_scientist');
+  if (loaded) {
+    const sw = loaded.width;
+    const sh = loaded.height;
+    const scale = (62 * 2.58) / sh;
+    ctx.imageSmoothingEnabled = false;
+    for (const side of [-1, 1] as const) {
+      ctx.save();
+      ctx.translate(-10 + reach, side * 24);
+      ctx.rotate(-Math.PI / 2 + side * 0.14);
+      const sx = Math.round(((side < 0 ? 10 : 72) / 106) * sw);
+      const sy = Math.round((57 / 113) * sh);
+      const cw = Math.max(2, Math.round((25 / 106) * sw));
+      const ch = Math.max(2, Math.round((42 / 113) * sh));
+      ctx.drawImage(loaded.canvas, sx, sy, cw, ch, -(cw * scale) * 0.5, -6 * scale, cw * scale, ch * scale);
+      ctx.restore();
+    }
+  } else {
+    ctx.fillStyle = '#9a3412';
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 2.5;
+    for (const side of [-1, 1] as const) {
+      ctx.fillRect(0, side * 20 - 6, 56 + reach, 12);
+      ctx.strokeRect(0, side * 20 - 6, 56 + reach, 12);
+    }
+  }
+
+  if (thrust > 0.28) {
+    drawStarFlare(ctx, reach + 52, 0, 32 * thrust, '#fb923c', 0.94 * thrust);
+  }
+  ctx.restore();
+}
+
 export function getHeroCoreWorldPos(
   charId: CharacterId,
   x: number,
@@ -1635,6 +1953,10 @@ export function getHeroCoreWorldPos(
   if (charId === 'mafia') {
     const mp = getMafiaPoseParams(radius, opts);
     return toWorldPoint(x, y - mp.stepBounce, mp.facingLeft, mp.bodyLean, mp.coreLocal.x, mp.coreLocal.y);
+  }
+  if (charId === 'upgrade_scientist') {
+    const sp = getUpgradeScientistPoseParams(radius * (opts.scaleMultiplier ?? 1), opts);
+    return toWorldPoint(x, y - sp.stepBounce, sp.facingLeft, sp.bodyLean, sp.coreLocal.x, sp.coreLocal.y);
   }
   const pose = computeHeroPose(charId, {
     angle: opts.angle,
@@ -1691,6 +2013,13 @@ export function getHeroHandWorldPositions(
     return [
       toWorldPoint(x, y - mp.stepBounce, mp.facingLeft, mp.bodyLean, mp.backMuzzleLocal.x, mp.backMuzzleLocal.y),
       toWorldPoint(x, y - mp.stepBounce, mp.facingLeft, mp.bodyLean, mp.frontMuzzleLocal.x, mp.frontMuzzleLocal.y),
+    ];
+  }
+  if (charId === 'upgrade_scientist') {
+    const sp = getUpgradeScientistPoseParams(radius * (opts.scaleMultiplier ?? 1), opts);
+    return [
+      toWorldPoint(x, y - sp.stepBounce, sp.facingLeft, sp.bodyLean, sp.backHandLocal.x, sp.backHandLocal.y),
+      toWorldPoint(x, y - sp.stepBounce, sp.facingLeft, sp.bodyLean, sp.frontHandLocal.x, sp.frontHandLocal.y),
     ];
   }
   const pose = computeHeroPose(charId, {
@@ -1776,6 +2105,10 @@ export function getHeroLaserWorldOrigins(
       toWorldPoint(x, y - mp.stepBounce, mp.facingLeft, mp.bodyLean, mp.leftClawLocal.x, mp.leftClawLocal.y),
       toWorldPoint(x, y - mp.stepBounce, mp.facingLeft, mp.bodyLean, mp.rightClawLocal.x, mp.rightClawLocal.y),
     ];
+  }
+  if (charId === 'upgrade_scientist') {
+    const origins = getUpgradeScientistLaserOrigins(x, y, radius, opts);
+    return [origins[0], origins[1]];
   }
   if (charId !== 'titan' && charId !== 'injured_titan') {
     return getHeroHandWorldPositions(charId, x, y, radius, opts);
@@ -3987,6 +4320,258 @@ function drawMafiaHeroSprite(
   }
 }
 
+function drawUpgradeScientistHeroSprite(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  opts: SpriteRenderOptions
+) {
+  const {
+    time,
+    walkPhase = 0,
+    isMoving = false,
+    hitFlash = 0,
+    shieldRatio = 0,
+    alphaOverride = 1,
+    hideShadow = false,
+    articulatedKnees = false,
+    scaleMultiplier = 1,
+  } = opts;
+  const effRadius = radius * scaleMultiplier;
+  const sp = getUpgradeScientistPoseParams(effRadius, opts);
+  const { s, sc, ox, oy, idleBreathe } = sp;
+  const loaded = getLoadedSprite('upgrade_scientist');
+
+  ctx.save();
+  ctx.globalAlpha = alphaOverride;
+
+  // Ground shadow
+  if (alphaOverride > 0.7 && !hideShadow) {
+    const shadowScale = 1 - sp.stepBounce * 0.014;
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.56)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + effRadius * 1.12, effRadius * 0.92 * shadowScale, effRadius * 0.33, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Cyan speaker stasis aura zone during Отбитие (matches capture radius effRadius * 2.15)
+  if (sp.reflectActive && alphaOverride > 0.5) {
+    const pulse = 0.78 + Math.sin(time * 16) * 0.22;
+    const zoneR = effRadius * 2.15;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = `rgba(56, 189, 248, ${0.075 * pulse})`;
+    ctx.beginPath();
+    ctx.arc(x, y, zoneR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(56, 189, 248, ${0.52 * pulse})`;
+    ctx.lineWidth = 4 * s;
+    ctx.setLineDash([12, 8]);
+    ctx.lineDashOffset = -time * 55;
+    ctx.beginPath();
+    ctx.arc(x, y, zoneR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  ctx.translate(x, y - sp.stepBounce);
+  if (sp.facingLeft) ctx.scale(-1, 1);
+  ctx.rotate(sp.bodyLean);
+
+  if (loaded) {
+    ctx.imageSmoothingEnabled = false;
+    const sw = loaded.width;
+    const sh = loaded.height;
+    const scaleX = sw / 106;
+    const scaleY = sh / 113;
+
+    const blit = (
+      src: HTMLCanvasElement,
+      rx: number,
+      ry: number,
+      rw: number,
+      rh: number,
+      dx: number,
+      dy: number,
+      dw: number,
+      dh: number
+    ) => {
+      const sx = Math.max(0, Math.min(sw - 1, Math.round(rx * scaleX)));
+      const sy = Math.max(0, Math.min(sh - 1, Math.round(ry * scaleY)));
+      const cw = Math.max(1, Math.min(sw - sx, Math.round(rw * scaleX)));
+      const ch = Math.max(1, Math.min(sh - sy, Math.round(rh * scaleY)));
+      ctx.drawImage(src, sx, sy, cw, ch, dx, dy, dw, dh);
+    };
+
+    const drawLeg = (src: HTMLCanvasElement, isRight: boolean, hipAngle: number, kneeBend: number) => {
+      const rx = isRight ? 54 : 35;
+      const rw = 19;
+      const hipPx = ox + (rx + rw * 0.5) * sc;
+      const hipPy = oy + 74 * sc;
+      ctx.save();
+      ctx.translate(hipPx, hipPy);
+      ctx.rotate(hipAngle);
+      if (articulatedKnees && Math.abs(kneeBend) > 0.02) {
+        const thighH = 19;
+        const shinH = 39 - thighH;
+        blit(src, rx, 74, rw, thighH + 1, -(rw * 0.5) * sc, 0, rw * sc, (thighH + 1) * sc);
+        ctx.translate(0, thighH * sc);
+        ctx.rotate(kneeBend);
+        blit(src, rx, 74 + thighH, rw, shinH, -(rw * 0.5) * sc, 0, rw * sc, shinH * sc);
+      } else {
+        blit(src, rx, 74, rw, 39, -(rw * 0.5) * sc, 0, rw * sc, 39 * sc);
+      }
+      ctx.restore();
+    };
+
+    const legSwing = isMoving ? Math.sin(walkPhase) * 0.44 : 0;
+    const leftKnee = isMoving ? Math.max(0, -Math.cos(walkPhase)) * 0.46 : 0;
+    const rightKnee = isMoving ? Math.max(0, Math.cos(walkPhase)) * 0.46 : 0;
+    const breatheScaleY = 1 + Math.sin(time * 3.0) * 0.018;
+    const spkPulse =
+      sp.reflectActive || sp.soundBlastProgress >= 0.19
+        ? 1 + Math.abs(Math.sin(time * 24)) * 0.08
+        : 1;
+
+    const renderRig = (src: HTMLCanvasElement) => {
+      // 1. Back (left) arm sleeve + forearm bar + mechanical claws (while grabbing via portal, keep white sleeve reaching forward)
+      ctx.save();
+      ctx.translate(sp.backShoulder.x + sp.leftThrustX, sp.backShoulder.y + sp.leftThrustY);
+      ctx.rotate(sp.leftArmRot);
+      if (sp.grabActive) {
+        blit(src, 17, 57, 18, 17, (17 - 26) * sc, (57 - 58) * sc, 18 * sc, 17 * sc);
+      } else {
+        blit(src, 10, 44, 7, 13, (10 - 26) * sc, (44 - 58) * sc, 7 * sc, 13 * sc);
+        blit(src, 10, 57, 25, 42, (10 - 26) * sc, (57 - 58) * sc, 25 * sc, 42 * sc);
+      }
+      ctx.restore();
+
+      // 2. Legs (cleanly below coat hem at y=74)
+      drawLeg(src, false, -legSwing, leftKnee);
+      drawLeg(src, true, legSwing, rightKnee);
+
+      // 3. Center torso + chest speakers (upper collar y=29..55, lower waist inside sleeves y=56..74)
+      ctx.save();
+      ctx.translate(ox + 53 * sc, oy + 74 * sc);
+      ctx.scale(1, breatheScaleY);
+      blit(src, 31, 29, 45, 27, (31 - 53) * sc, (29 - 74) * sc, 45 * sc, 27 * sc);
+      blit(src, 35, 56, 37, 19, (35 - 53) * sc, (56 - 74) * sc, 37 * sc, 19 * sc);
+      ctx.restore();
+
+      // 4. Side shoulder speakers (full unclipped coverage; pulse during Отбитие / Звуковой взрыв)
+      ctx.save();
+      ctx.translate(ox + 24 * sc, oy + 48 * sc + idleBreathe * 0.35);
+      ctx.scale(spkPulse, spkPulse);
+      blit(src, 15, 35, 17, 22, (15 - 24) * sc, (35 - 48) * sc, 17 * sc, 22 * sc);
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(ox + 83 * sc, oy + 47 * sc + idleBreathe * 0.35);
+      ctx.scale(spkPulse, spkPulse);
+      blit(src, 75, 34, 17, 23, (75 - 83) * sc, (34 - 47) * sc, 17 * sc, 23 * sc);
+      ctx.restore();
+
+      // 5. Head + core eye (x=40..66, y=0..26) — cleanly above neck gap y=27..28
+      ctx.save();
+      ctx.translate(sp.headPivot.x, sp.headPivot.y);
+      ctx.rotate(sp.headTilt);
+      blit(src, 40, 0, 27, 27, (40 - 53) * sc, (0 - 27) * sc, 27 * sc, 27 * sc);
+      ctx.restore();
+
+      // 6. Upper left/right shoulder laser pods
+      ctx.save();
+      ctx.translate(sp.leftPodPivot.x, sp.leftPodPivot.y);
+      ctx.rotate(sp.leftPodRot);
+      blit(src, 0, 7, 32, 24, (0 - 29) * sc, (7 - 31) * sc, 32 * sc, 24 * sc);
+      blit(src, 17, 31, 14, 2, (17 - 29) * sc, (31 - 31) * sc, 14 * sc, 2 * sc);
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(sp.rightPodPivot.x, sp.rightPodPivot.y);
+      ctx.rotate(sp.rightPodRot);
+      blit(src, 75, 7, 31, 23, (75 - 77) * sc, (7 - 31) * sc, 31 * sc, 23 * sc);
+      blit(src, 76, 30, 14, 2, (76 - 77) * sc, (30 - 31) * sc, 14 * sc, 2 * sc);
+      ctx.restore();
+
+      // 7. Front (right) arm sleeve + forearm bar + mechanical claws
+      ctx.save();
+      ctx.translate(sp.frontShoulder.x + sp.rightThrustX, sp.frontShoulder.y + sp.rightThrustY);
+      ctx.rotate(sp.rightArmRot);
+      if (sp.grabActive) {
+        blit(src, 72, 57, 18, 17, (72 - 80) * sc, (57 - 58) * sc, 18 * sc, 17 * sc);
+      } else {
+        blit(src, 90, 44, 7, 13, (90 - 80) * sc, (44 - 58) * sc, 7 * sc, 13 * sc);
+        blit(src, 72, 57, 25, 42, (72 - 80) * sc, (57 - 58) * sc, 25 * sc, 42 * sc);
+      }
+      ctx.restore();
+    };
+
+    renderRig(loaded.canvas);
+
+    // Hit flash overlay matching silhouette
+    if (hitFlash > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = alphaOverride * Math.min(0.85, hitFlash * 0.85);
+      renderRig(loaded.flashCanvas);
+      ctx.restore();
+    }
+
+    // Speaker wave visual flares during Отбитие or Звуковой взрыв
+    if (sp.reflectActive && alphaOverride > 0.5) {
+      const rPulse = (Math.sin(time * 18) * 0.5 + 0.5) * 0.6 + 0.4;
+      drawFastGlow(ctx, sp.coreLocal.x, sp.coreLocal.y, 26 * s * rPulse, '#38bdf8', 0.55);
+      drawFastGlow(ctx, ox + 24 * sc, oy + 48 * sc, 18 * s * rPulse, '#38bdf8', 0.48);
+      drawFastGlow(ctx, ox + 83 * sc, oy + 47 * sc, 18 * s * rPulse, '#38bdf8', 0.48);
+    } else if (sp.soundBlastProgress >= 0.19 && alphaOverride > 0.5) {
+      const sPulse = 0.75 + Math.abs(Math.sin(time * 26)) * 0.25;
+      drawFastGlow(ctx, sp.coreLocal.x, sp.coreLocal.y, 28 * s * sPulse, '#ef4444', 0.6);
+      drawFastGlow(ctx, ox + 24 * sc, oy + 48 * sc, 20 * s * sPulse, '#fb7185', 0.55);
+      drawFastGlow(ctx, ox + 83 * sc, oy + 47 * sc, 20 * s * sPulse, '#fb7185', 0.55);
+    }
+
+    // Golden flares on all 3 laser emitters when Лазер is active
+    if (sp.laserActive) {
+      const pulse = 0.85 + Math.sin(time * 28) * 0.15;
+      drawFastGlow(ctx, sp.leftPodLaserLocal.x, sp.leftPodLaserLocal.y, 22 * s * pulse, '#facc15', 0.92);
+      drawFastGlow(ctx, sp.rightPodLaserLocal.x, sp.rightPodLaserLocal.y, 22 * s * pulse, '#facc15', 0.92);
+      drawFastGlow(ctx, sp.headLaserLocal.x, sp.headLaserLocal.y, 24 * s * pulse, '#facc15', 0.95);
+      drawStarFlare(ctx, sp.leftPodLaserLocal.x, sp.leftPodLaserLocal.y, 14 * s * pulse, '#fef9c3', 0.9);
+      drawStarFlare(ctx, sp.rightPodLaserLocal.x, sp.rightPodLaserLocal.y, 14 * s * pulse, '#fef9c3', 0.9);
+      drawStarFlare(ctx, sp.headLaserLocal.x, sp.headLaserLocal.y, 16 * s * pulse, '#fef9c3', 0.92);
+    } else {
+      drawFastGlow(ctx, sp.leftPodLaserLocal.x, sp.leftPodLaserLocal.y, 10 * s, '#facc15', 0.2);
+      drawFastGlow(ctx, sp.rightPodLaserLocal.x, sp.rightPodLaserLocal.y, 10 * s, '#facc15', 0.2);
+      drawFastGlow(ctx, sp.headLaserLocal.x, sp.headLaserLocal.y, 11 * s, '#facc15', 0.22);
+    }
+  } else {
+    // Fallback while PNG loads
+    ctx.fillStyle = hitFlash > 0 ? '#ffffff' : '#e2e8f0';
+    ctx.fillRect(-effRadius * 0.44, -effRadius * 0.45, effRadius * 0.88, effRadius * 0.95);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-effRadius * 0.34, -effRadius * 0.38, effRadius * 0.68, effRadius * 0.42);
+    ctx.beginPath();
+    ctx.arc(0, -effRadius * 0.78, effRadius * 0.28, 0, Math.PI * 2);
+    ctx.fillStyle = '#facc15';
+    ctx.fill();
+  }
+
+  ctx.restore();
+
+  if (shieldRatio > 0.01 && alphaOverride > 0.7) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(250, 204, 21, ${0.45 + shieldRatio * 0.4})`;
+    ctx.fillStyle = `rgba(245, 158, 11, ${0.08 + shieldRatio * 0.1})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y - 6 * s, effRadius * 1.38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 export function drawHeroSprite(
   ctx: CanvasRenderingContext2D,
   charId: CharacterId,
@@ -3997,6 +4582,10 @@ export function drawHeroSprite(
 ) {
   if (charId === 'mafia') {
     drawMafiaHeroSprite(ctx, x, y, radius, opts);
+    return;
+  }
+  if (charId === 'upgrade_scientist') {
+    drawUpgradeScientistHeroSprite(ctx, x, y, radius, opts);
     return;
   }
   const {
@@ -7287,6 +7876,7 @@ export function drawPreviewSprite(
   const w = canvas.width;
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
+  ctx.imageSmoothingEnabled = false;
 
   ctx.save();
   ctx.translate(w / 2, h / 2);

@@ -61,7 +61,8 @@ service cloud.firestore {
           'clockman',
           'injured_titan',
           'injured_speakerman',
-          'mafia'
+          'mafia',
+          'upgrade_scientist'
         ]);
     }
 
@@ -93,6 +94,14 @@ service cloud.firestore {
           'scientistKilledAny',
           'skullKilledAny',
           'mafiaAchievementUnlocked',
+          'naGman4ByTvman',
+          'naGman4ByTitan',
+          'naGman4BySpeakerman',
+          'naJuggernautAny',
+          'naWatchmanAny',
+          'naDetainerAny',
+          'naAstroufoAny',
+          'newAllianceQuestUnlocked',
           'playtimeSeconds',
           'claimedGrantIds',
           'schemaVersion',
@@ -119,6 +128,14 @@ service cloud.firestore {
           'scientistKilledAny',
           'skullKilledAny',
           'mafiaAchievementUnlocked',
+          'naGman4ByTvman',
+          'naGman4ByTitan',
+          'naGman4BySpeakerman',
+          'naJuggernautAny',
+          'naWatchmanAny',
+          'naDetainerAny',
+          'naAstroufoAny',
+          'newAllianceQuestUnlocked',
           'playtimeSeconds',
           'claimedGrantIds',
           'schemaVersion',
@@ -147,6 +164,14 @@ service cloud.firestore {
         isNonNegInt(data.scientistKilledAny, 1000000) &&
         isNonNegInt(data.skullKilledAny, 1000000) &&
         data.mafiaAchievementUnlocked is bool &&
+        isNonNegInt(data.naGman4ByTvman, 1000000) &&
+        isNonNegInt(data.naGman4ByTitan, 1000000) &&
+        isNonNegInt(data.naGman4BySpeakerman, 1000000) &&
+        isNonNegInt(data.naJuggernautAny, 1000000) &&
+        isNonNegInt(data.naWatchmanAny, 1000000) &&
+        isNonNegInt(data.naDetainerAny, 1000000) &&
+        isNonNegInt(data.naAstroufoAny, 1000000) &&
+        data.newAllianceQuestUnlocked is bool &&
         isNonNegInt(data.playtimeSeconds, 1000000000) &&
         isValidBoundedStringList(data.claimedGrantIds, 100, 48) &&
         data.schemaVersion is int &&
@@ -289,6 +314,13 @@ service cloud.firestore {
             (!('gman4KilledAny' in existing()) || incoming().gman4KilledAny >= existing().gman4KilledAny) &&
             (!('scientistKilledAny' in existing()) || incoming().scientistKilledAny >= existing().scientistKilledAny) &&
             (!('skullKilledAny' in existing()) || incoming().skullKilledAny >= existing().skullKilledAny) &&
+            (!('naGman4ByTvman' in existing()) || incoming().naGman4ByTvman >= existing().naGman4ByTvman) &&
+            (!('naGman4ByTitan' in existing()) || incoming().naGman4ByTitan >= existing().naGman4ByTitan) &&
+            (!('naGman4BySpeakerman' in existing()) || incoming().naGman4BySpeakerman >= existing().naGman4BySpeakerman) &&
+            (!('naJuggernautAny' in existing()) || incoming().naJuggernautAny >= existing().naJuggernautAny) &&
+            (!('naWatchmanAny' in existing()) || incoming().naWatchmanAny >= existing().naWatchmanAny) &&
+            (!('naDetainerAny' in existing()) || incoming().naDetainerAny >= existing().naDetainerAny) &&
+            (!('naAstroufoAny' in existing()) || incoming().naAstroufoAny >= existing().naAstroufoAny) &&
             incoming().playtimeSeconds >= existing().playtimeSeconds &&
             (!existing().juggernautKilledByTvman || incoming().juggernautKilledByTvman) &&
             (!existing().tvmanAchievementUnlocked || incoming().tvmanAchievementUnlocked) &&
@@ -296,6 +328,7 @@ service cloud.firestore {
             (!existing().titanAchievementUnlocked || incoming().titanAchievementUnlocked) &&
             (!('speakermanAchievementUnlocked' in existing()) || !existing().speakermanAchievementUnlocked || incoming().speakermanAchievementUnlocked) &&
             (!('mafiaAchievementUnlocked' in existing()) || !existing().mafiaAchievementUnlocked || incoming().mafiaAchievementUnlocked) &&
+            (!('newAllianceQuestUnlocked' in existing()) || !existing().newAllianceQuestUnlocked || incoming().newAllianceQuestUnlocked) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'linkedGameIds',
               'coins',
@@ -315,6 +348,14 @@ service cloud.firestore {
               'scientistKilledAny',
               'skullKilledAny',
               'mafiaAchievementUnlocked',
+              'naGman4ByTvman',
+              'naGman4ByTitan',
+              'naGman4BySpeakerman',
+              'naJuggernautAny',
+              'naWatchmanAny',
+              'naDetainerAny',
+              'naAstroufoAny',
+              'newAllianceQuestUnlocked',
               'playtimeSeconds',
               'claimedGrantIds',
               'updatedAt'
@@ -342,6 +383,14 @@ service cloud.firestore {
               'scientistKilledAny',
               'skullKilledAny',
               'mafiaAchievementUnlocked',
+              'naGman4ByTvman',
+              'naGman4ByTitan',
+              'naGman4BySpeakerman',
+              'naJuggernautAny',
+              'naWatchmanAny',
+              'naDetainerAny',
+              'naAstroufoAny',
+              'newAllianceQuestUnlocked',
               'playtimeSeconds',
               'claimedGrantIds',
               'updatedAt'

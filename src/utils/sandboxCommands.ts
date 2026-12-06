@@ -153,6 +153,21 @@ const CHARACTER_ALIASES: Record<string, CharacterId> = {
   'мафия': 'mafia',
   'полутитан мафия': 'mafia',
   'семи титан мафия': 'mafia',
+
+  upgrade_scientist: 'upgrade_scientist',
+  'upgrade skibidi scientis': 'upgrade_scientist',
+  'upgrade skibidi scientist': 'upgrade_scientist',
+  'upgrade scientist': 'upgrade_scientist',
+  'skibidi scientis': 'upgrade_scientist',
+  'skibidi scientist': 'upgrade_scientist',
+  'улучшенный скибиди ученый': 'upgrade_scientist',
+  'улучшенный скибиди учёный': 'upgrade_scientist',
+  'апгрейд скибиди ученый': 'upgrade_scientist',
+  'апгрейд скибиди учёный': 'upgrade_scientist',
+  'скибиди ученый': 'upgrade_scientist',
+  'скибиди учёный': 'upgrade_scientist',
+  'ученый титан': 'upgrade_scientist',
+  usc: 'upgrade_scientist',
 };
 
 const ENEMY_ALIASES: Record<string, EnemyId> = {

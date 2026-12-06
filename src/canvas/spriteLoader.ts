@@ -35,6 +35,8 @@ export type SpriteKey =
   | 'speakerman_knife'
   | 'clockman_shuriken'
   | 'watchman_sword'
+  | 'gt5'
+  | 'gt5_combat'
   | 'sandbox_dummy';
 
 const SPRITE_URLS: Partial<Record<SpriteKey, string>> = {
@@ -46,6 +48,9 @@ const SPRITE_URLS: Partial<Record<SpriteKey, string>> = {
   pcman: './assets/aistudio/____________298_20261202164816_3c069115.png',
   executioner: './assets/aistudio/5226559700260824303_e6e96c16.jpg',
   mafia: './assets/aistudio/____________333_20261206164710_8ddee131.png',
+  upgrade_scientist: './assets/aistudio/image_0180bbb6.png',
+  gt5: './assets/aistudio/image_e3682c85.png',
+  gt5_combat: './assets/aistudio/image_c9f5e993.png',
   exec_coil: './assets/aistudio/5224577654458099744_e5c1bb63.jpg',
   exec_scythe_cross: './assets/aistudio/5224577654458099742_90cd27e2.jpg',
   exec_scythe_blade: './assets/aistudio/5226559700260824304_8e5a3402.jpg',
@@ -75,6 +80,9 @@ const BLACK_BG_KEYS = new Set<SpriteKey>([
   'astroufo_broken',
   'astrojuggernaut',
   'executioner',
+  'upgrade_scientist',
+  'gt5',
+  'gt5_combat',
   'exec_coil',
   'exec_scythe_cross',
   'exec_scythe_blade',
@@ -298,6 +306,12 @@ function processImageToSprite(
     let head = 0;
     let tail = 0;
 
+    const isProtectedUscSpeaker = (x: number, y: number) =>
+      (id === 'upgrade_scientist' || id === 'gt5' || id === 'gt5_combat') &&
+      w === 128 &&
+      h === 128 &&
+      ((x >= 26 && x <= 46 && y >= 45 && y <= 70) || (x >= 86 && x <= 106 && y >= 45 && y <= 70));
+
     const isBgPixel = (idx: number) => {
       const p = idx * 4;
       const r = data[p];
@@ -311,13 +325,16 @@ function processImageToSprite(
       if (bgMode === 'black_glow') {
         return maxC <= 22;
       }
+      if (id === 'upgrade_scientist' || id === 'gt5' || id === 'gt5_combat') {
+        return maxC <= 22;
+      }
       return maxC <= 18;
     };
 
     const enqueue = (x: number, y: number) => {
       if (x < 0 || x >= w || y < 0 || y >= h) return;
       const idx = y * w + x;
-      if (visited[idx]) return;
+      if (visited[idx] || isProtectedUscSpeaker(x, y)) return;
       if (isBgPixel(idx)) {
         visited[idx] = 1;
         queue[tail++] = idx;
@@ -342,6 +359,42 @@ function processImageToSprite(
       enqueue(x - 1, y);
       enqueue(x, y + 1);
       enqueue(x, y - 1);
+    }
+
+    if (id === 'upgrade_scientist') {
+      const compVisited = new Uint8Array(w * h);
+      const compQueue = new Int32Array(w * h);
+      for (let i = 0; i < w * h; i++) {
+        if (data[i * 4 + 3] > 0 && !compVisited[i]) {
+          let ch = 0;
+          let ct = 0;
+          compVisited[i] = 1;
+          compQueue[ct++] = i;
+          while (ch < ct) {
+            const c = compQueue[ch++];
+            const cx = c % w;
+            const cy = (c - cx) / w;
+            const tryPush = (nx: number, ny: number) => {
+              if (nx < 0 || nx >= w || ny < 0 || ny >= h) return;
+              const ni = ny * w + nx;
+              if (compVisited[ni] || data[ni * 4 + 3] === 0) return;
+              compVisited[ni] = 1;
+              compQueue[ct++] = ni;
+            };
+            tryPush(cx + 1, cy);
+            tryPush(cx - 1, cy);
+            tryPush(cx, cy + 1);
+            tryPush(cx, cy - 1);
+          }
+          if (ct < 40) {
+            for (let k = 0; k < ct; k++) {
+              const idxClear = compQueue[k];
+              data[idxClear * 4 + 3] = 0;
+              visited[idxClear] = 1;
+            }
+          }
+        }
+      }
     }
 
     if (bgMode === 'black_glow') {
@@ -530,7 +583,7 @@ function processImageToSprite(
       for (let y = 1; y < h - 1; y++) {
         for (let x = 1; x < w - 1; x++) {
           const idx = y * w + x;
-          if (visited[idx]) continue;
+          if (visited[idx] || isProtectedUscSpeaker(x, y)) continue;
           const p = idx * 4;
           if (data[p + 3] === 0) continue;
           const hasClearedNeighbor =
@@ -539,6 +592,8 @@ function processImageToSprite(
             const minC = Math.min(data[p], data[p + 1], data[p + 2]);
             const maxC = Math.max(data[p], data[p + 1], data[p + 2]);
             if (bgMode === 'white' && minC >= 200 && maxC - minC <= 26) {
+              data[p + 3] = Math.round(data[p + 3] * 0.35);
+            } else if (id === 'upgrade_scientist' && maxC <= 34 && maxC - minC <= 14) {
               data[p + 3] = Math.round(data[p + 3] * 0.35);
             } else if (bgMode === 'black' && maxC <= 30) {
               data[p + 3] = Math.round(data[p + 3] * 0.35);
@@ -592,6 +647,7 @@ function processImageToSprite(
   trimmed.height = th;
   const tctx = trimmed.getContext('2d');
   if (tctx) {
+    tctx.imageSmoothingEnabled = false;
     tctx.drawImage(raw, minX, minY, tw, th, 0, 0, tw, th);
   }
 

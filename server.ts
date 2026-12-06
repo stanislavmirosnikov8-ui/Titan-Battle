@@ -24,7 +24,7 @@ const firebaseAdminAuth = getFirebaseAdminAuth();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const GITHUB_APP_URL = 'https://stanislavmirosnikov8-ui.github.io/Titan-Battle-r1/';
+const GITHUB_APP_URL = 'https://stanislavmirosnikov8-ui.github.io/Titan-Battle/';
 const BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
 const rawBotUrl = (process.env.BOT_WEBAPP_URL || GITHUB_APP_URL).trim();
 const APP_URL = rawBotUrl.startsWith('http') ? rawBotUrl : GITHUB_APP_URL;
@@ -85,6 +85,7 @@ const UNIT_DISPLAY_NAMES: Record<string, string> = {
   injured_speakerman: 'Injured Overloaded Upgrade Titan Speaker Man',
   clockman: 'Titan Clock Man',
   mafia: 'Semi-Titan Mafia',
+  upgrade_scientist: 'Upgrade Skibidi Scientis',
 };
 
 const UNIT_ALIASES: Record<string, string> = {
@@ -217,6 +218,21 @@ const UNIT_ALIASES: Record<string, string> = {
   'мафия': 'mafia',
   'полутитан мафия': 'mafia',
   'семи титан мафия': 'mafia',
+
+  upgrade_scientist: 'upgrade_scientist',
+  'upgrade skibidi scientis': 'upgrade_scientist',
+  'upgrade skibidi scientist': 'upgrade_scientist',
+  'upgrade scientist': 'upgrade_scientist',
+  'skibidi scientis': 'upgrade_scientist',
+  'skibidi scientist': 'upgrade_scientist',
+  'улучшенный скибиди ученый': 'upgrade_scientist',
+  'улучшенный скибиди учёный': 'upgrade_scientist',
+  'апгрейд скибиди ученый': 'upgrade_scientist',
+  'апгрейд скибиди учёный': 'upgrade_scientist',
+  'скибиди ученый': 'upgrade_scientist',
+  'скибиди учёный': 'upgrade_scientist',
+  'ученый титан': 'upgrade_scientist',
+  usc: 'upgrade_scientist',
 };
 
 function resolveUnitId(rawName: string): string | null {
@@ -1425,6 +1441,13 @@ async function startServer() {
       const gman4KilledAny = clampServerInt(p.gman4KilledAny, 1_000_000);
       const scientistKilledAny = clampServerInt(p.scientistKilledAny, 1_000_000);
       const skullKilledAny = clampServerInt(p.skullKilledAny, 1_000_000);
+      const naGman4ByTvman = clampServerInt(p.naGman4ByTvman, 1_000_000);
+      const naGman4ByTitan = clampServerInt(p.naGman4ByTitan, 1_000_000);
+      const naGman4BySpeakerman = clampServerInt(p.naGman4BySpeakerman, 1_000_000);
+      const naJuggernautAny = clampServerInt(p.naJuggernautAny, 1_000_000);
+      const naWatchmanAny = clampServerInt(p.naWatchmanAny, 1_000_000);
+      const naDetainerAny = clampServerInt(p.naDetainerAny, 1_000_000);
+      const naAstroufoAny = clampServerInt(p.naAstroufoAny, 1_000_000);
       const claimedGrantIds = sanitizeGrantIds(p.claimedGrantIds).sort();
       const customNickname =
         typeof p.customNickname === 'string' && p.customNickname.trim()
@@ -1451,6 +1474,14 @@ async function startServer() {
         scientistKilledAny,
         skullKilledAny,
         mafiaAchievementUnlocked: Boolean(p.mafiaAchievementUnlocked),
+        naGman4ByTvman,
+        naGman4ByTitan,
+        naGman4BySpeakerman,
+        naJuggernautAny,
+        naWatchmanAny,
+        naDetainerAny,
+        naAstroufoAny,
+        newAllianceQuestUnlocked: Boolean(p.newAllianceQuestUnlocked),
         playtimeSeconds,
         claimedGrantIds,
         updatedAt: clampServerInt(p.updatedAt, Number.MAX_SAFE_INTEGER),
@@ -1620,6 +1651,48 @@ async function startServer() {
           if (mergedMafiaAch) {
             mergedUnlocked.mafia = true;
           }
+          const mergedNaGman4Tv = Math.max(
+            clampServerInt(cur?.naGman4ByTvman, 1_000_000),
+            clampServerInt(inc.naGman4ByTvman, 1_000_000)
+          );
+          const mergedNaGman4Titan = Math.max(
+            clampServerInt(cur?.naGman4ByTitan, 1_000_000),
+            clampServerInt(inc.naGman4ByTitan, 1_000_000)
+          );
+          const mergedNaGman4Speaker = Math.max(
+            clampServerInt(cur?.naGman4BySpeakerman, 1_000_000),
+            clampServerInt(inc.naGman4BySpeakerman, 1_000_000)
+          );
+          const mergedNaJugg = Math.max(
+            clampServerInt(cur?.naJuggernautAny, 1_000_000),
+            clampServerInt(inc.naJuggernautAny, 1_000_000)
+          );
+          const mergedNaWatchman = Math.max(
+            clampServerInt(cur?.naWatchmanAny, 1_000_000),
+            clampServerInt(inc.naWatchmanAny, 1_000_000)
+          );
+          const mergedNaDetainer = Math.max(
+            clampServerInt(cur?.naDetainerAny, 1_000_000),
+            clampServerInt(inc.naDetainerAny, 1_000_000)
+          );
+          const mergedNaAstroufo = Math.max(
+            clampServerInt(cur?.naAstroufoAny, 1_000_000),
+            clampServerInt(inc.naAstroufoAny, 1_000_000)
+          );
+          const mergedNewAlliance = Boolean(
+            cur?.newAllianceQuestUnlocked ||
+              inc.newAllianceQuestUnlocked ||
+              (mergedNaGman4Tv >= 3 &&
+                mergedNaGman4Titan >= 3 &&
+                mergedNaGman4Speaker >= 3 &&
+                mergedNaJugg >= 2 &&
+                mergedNaWatchman >= 1 &&
+                mergedNaDetainer >= 5 &&
+                mergedNaAstroufo >= 1)
+          );
+          if (mergedMafiaAch && mergedNewAlliance) {
+            mergedUnlocked.upgrade_scientist = true;
+          }
           const mergedClaimed = sanitizeGrantIds([
             ...sanitizeGrantIds(cur?.claimedGrantIds),
             ...sanitizeGrantIds(inc.claimedGrantIds),
@@ -1670,6 +1743,14 @@ async function startServer() {
             scientistKilledAny: mergedSciAny,
             skullKilledAny: mergedSkullAny,
             mafiaAchievementUnlocked: mergedMafiaAch,
+            naGman4ByTvman: mergedNaGman4Tv,
+            naGman4ByTitan: mergedNaGman4Titan,
+            naGman4BySpeakerman: mergedNaGman4Speaker,
+            naJuggernautAny: mergedNaJugg,
+            naWatchmanAny: mergedNaWatchman,
+            naDetainerAny: mergedNaDetainer,
+            naAstroufoAny: mergedNaAstroufo,
+            newAllianceQuestUnlocked: mergedNewAlliance,
             playtimeSeconds: mergedPlaytime,
             claimedGrantIds: mergedClaimed,
             updatedAt: Math.max(curUpdated, incUpdated),
@@ -1691,6 +1772,13 @@ async function startServer() {
               nextProfile.gman4KilledAny !== clampServerInt(cur.gman4KilledAny, 1_000_000) ||
               nextProfile.scientistKilledAny !== clampServerInt(cur.scientistKilledAny, 1_000_000) ||
               nextProfile.skullKilledAny !== clampServerInt(cur.skullKilledAny, 1_000_000) ||
+              nextProfile.naGman4ByTvman !== clampServerInt(cur.naGman4ByTvman, 1_000_000) ||
+              nextProfile.naGman4ByTitan !== clampServerInt(cur.naGman4ByTitan, 1_000_000) ||
+              nextProfile.naGman4BySpeakerman !== clampServerInt(cur.naGman4BySpeakerman, 1_000_000) ||
+              nextProfile.naJuggernautAny !== clampServerInt(cur.naJuggernautAny, 1_000_000) ||
+              nextProfile.naWatchmanAny !== clampServerInt(cur.naWatchmanAny, 1_000_000) ||
+              nextProfile.naDetainerAny !== clampServerInt(cur.naDetainerAny, 1_000_000) ||
+              nextProfile.naAstroufoAny !== clampServerInt(cur.naAstroufoAny, 1_000_000) ||
               Object.keys(nextProfile.unlockedChars).length !== Object.keys(curUnlocked).length ||
               nextProfile.claimedGrantIds.length !== sanitizeGrantIds(cur.claimedGrantIds).length ||
               nextProfile.customNickname !== curNick ||
@@ -1699,7 +1787,8 @@ async function startServer() {
               nextProfile.juggernautKilledByTitan !== Boolean(cur.juggernautKilledByTitan) ||
               nextProfile.titanAchievementUnlocked !== Boolean(cur.titanAchievementUnlocked) ||
               nextProfile.speakermanAchievementUnlocked !== Boolean(cur.speakermanAchievementUnlocked) ||
-              nextProfile.mafiaAchievementUnlocked !== Boolean(cur.mafiaAchievementUnlocked);
+              nextProfile.mafiaAchievementUnlocked !== Boolean(cur.mafiaAchievementUnlocked) ||
+              nextProfile.newAllianceQuestUnlocked !== Boolean(cur.newAllianceQuestUnlocked);
             if (changed) {
               profiles[uid] = nextProfile;
               updatedPlayers++;
@@ -1776,6 +1865,111 @@ async function startServer() {
     });
   });
 
+  interface ServerLeaderboardItem {
+    rank: number;
+    userId: string;
+    name: string;
+    coins: number;
+    wins: number;
+    unlockedCount: number;
+  }
+
+  interface ServerLeaderboardResponse {
+    topCoins: ServerLeaderboardItem[];
+    topWins: ServerLeaderboardItem[];
+    updatedAt: number;
+    nextUpdateAt: number;
+  }
+
+  let cachedServerLeaderboard: ServerLeaderboardResponse | null = null;
+  const LEADERBOARD_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
+
+  function buildServerLeaderboard(): ServerLeaderboardResponse {
+    const profiles = getProfilesData();
+    const coinsData = getCoinsData();
+
+    const playerMap = new Map<string, { userId: string; name: string; coins: number; wins: number; unlockedCount: number }>();
+
+    // Populate strictly from real server player profiles (no bots/seeded dummies)
+    for (const [uid, p] of Object.entries(profiles)) {
+      if (!uid || typeof p !== 'object') continue;
+      const coins = Math.max(0, Math.floor(typeof p.coins === 'number' ? p.coins : (coinsData[uid] || 0)));
+      const derivedWins = Math.max(
+        0,
+        Math.floor(
+          typeof p.wins === 'number' && p.wins >= 0
+            ? p.wins
+            : (p.gman4KilledAny || 0) +
+                (p.scientistKilledAny || 0) +
+                (p.skullKilledAny || 0) +
+                (p.scientistKilledByTitan || 0) +
+                (p.scientistKilledByTvman || 0) +
+                (p.juggernautKilledByTitan ? 1 : 0) +
+                (p.juggernautKilledByTvman ? 1 : 0)
+        )
+      );
+
+      let name = '';
+      if (typeof p.customNickname === 'string' && p.customNickname.trim()) {
+        name = p.customNickname.trim();
+      } else if (typeof p.username === 'string' && p.username.trim()) {
+        name = `@${p.username.trim()}`;
+      } else {
+        const mappedUname = findUsernameByUserId(uid);
+        if (mappedUname) {
+          name = `@${mappedUname}`;
+        } else if (uid.startsWith('guest_')) {
+          name = `Игрок #${uid.slice(-6)}`;
+        } else {
+          name = `Игрок #${uid.slice(0, 8)}`;
+        }
+      }
+
+      const unlockedCount = Object.values(p.unlockedChars || {}).filter(Boolean).length;
+      playerMap.set(uid, {
+        userId: uid,
+        name,
+        coins,
+        wins: derivedWins,
+        unlockedCount: Math.max(2, unlockedCount),
+      });
+    }
+
+    // Include coinsData standalone entries
+    for (const [uid, coinAmount] of Object.entries(coinsData)) {
+      if (!playerMap.has(uid) && typeof coinAmount === 'number' && coinAmount > 0) {
+        const mappedUname = findUsernameByUserId(uid);
+        const name = mappedUname ? `@${mappedUname}` : (uid.startsWith('guest_') ? `Игрок #${uid.slice(-6)}` : `Игрок #${uid.slice(0, 8)}`);
+        playerMap.set(uid, { userId: uid, name, coins: coinAmount, wins: 0, unlockedCount: 2 });
+      }
+    }
+
+    const all = Array.from(playerMap.values());
+    const sortedCoins = [...all].sort((a, b) => b.coins - a.coins || b.wins - a.wins);
+    const sortedWins = [...all].sort((a, b) => b.wins - a.wins || b.coins - a.coins);
+
+    const topCoins = sortedCoins.slice(0, 10).map((p, idx) => ({ ...p, rank: idx + 1 }));
+    const topWins = sortedWins.slice(0, 10).map((p, idx) => ({ ...p, rank: idx + 1 }));
+
+    const now = Date.now();
+    return {
+      topCoins,
+      topWins,
+      updatedAt: now,
+      nextUpdateAt: now + LEADERBOARD_INTERVAL_MS,
+    };
+  }
+
+  // 1-hour cached leaderboard endpoint
+  app.get('/api/leaderboard', (_req, res) => {
+    const now = Date.now();
+    if (!cachedServerLeaderboard || now - cachedServerLeaderboard.updatedAt >= LEADERBOARD_INTERVAL_MS) {
+      cachedServerLeaderboard = buildServerLeaderboard();
+    }
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.json(cachedServerLeaderboard);
+  });
+
   app.get('/api/coins/:userId', (req, res) => {
     const userId = String(req.params.userId || '').trim();
     if (!userId) return res.status(400).json({ error: 'Missing userId' });
@@ -1826,6 +2020,14 @@ async function startServer() {
       scientistKilledAny: 0,
       skullKilledAny: 0,
       mafiaAchievementUnlocked: false,
+      naGman4ByTvman: 0,
+      naGman4ByTitan: 0,
+      naGman4BySpeakerman: 0,
+      naJuggernautAny: 0,
+      naWatchmanAny: 0,
+      naDetainerAny: 0,
+      naAstroufoAny: 0,
+      newAllianceQuestUnlocked: false,
       playtimeSeconds: 0,
       claimedGrantIds: [],
       updatedAt: 0,
@@ -1916,6 +2118,14 @@ async function startServer() {
       scientistKilledAny: 0,
       skullKilledAny: 0,
       mafiaAchievementUnlocked: false,
+      naGman4ByTvman: 0,
+      naGman4ByTitan: 0,
+      naGman4BySpeakerman: 0,
+      naJuggernautAny: 0,
+      naWatchmanAny: 0,
+      naDetainerAny: 0,
+      naAstroufoAny: 0,
+      newAllianceQuestUnlocked: false,
       playtimeSeconds: 0,
       claimedGrantIds: [],
       updatedAt: 0,
@@ -2000,6 +2210,10 @@ async function startServer() {
       clampServerInt(existing.skullKilledAny, 1_000_000),
       clampServerInt(incoming.skullKilledAny, 1_000_000)
     );
+    const nextWins = Math.max(
+      clampServerInt(existing.wins, 1_000_000),
+      clampServerInt(incoming.wins, 1_000_000)
+    );
 
     const mergedUnlocked: Record<string, boolean> = {
       videotaper: true,
@@ -2025,6 +2239,49 @@ async function startServer() {
     );
     if (nextMafiaAchievement) {
       mergedUnlocked.mafia = true;
+    }
+
+    const nextNaGman4ByTvman = Math.max(
+      clampServerInt(existing.naGman4ByTvman, 1_000_000),
+      clampServerInt(incoming.naGman4ByTvman, 1_000_000)
+    );
+    const nextNaGman4ByTitan = Math.max(
+      clampServerInt(existing.naGman4ByTitan, 1_000_000),
+      clampServerInt(incoming.naGman4ByTitan, 1_000_000)
+    );
+    const nextNaGman4BySpeakerman = Math.max(
+      clampServerInt(existing.naGman4BySpeakerman, 1_000_000),
+      clampServerInt(incoming.naGman4BySpeakerman, 1_000_000)
+    );
+    const nextNaJuggernautAny = Math.max(
+      clampServerInt(existing.naJuggernautAny, 1_000_000),
+      clampServerInt(incoming.naJuggernautAny, 1_000_000)
+    );
+    const nextNaWatchmanAny = Math.max(
+      clampServerInt(existing.naWatchmanAny, 1_000_000),
+      clampServerInt(incoming.naWatchmanAny, 1_000_000)
+    );
+    const nextNaDetainerAny = Math.max(
+      clampServerInt(existing.naDetainerAny, 1_000_000),
+      clampServerInt(incoming.naDetainerAny, 1_000_000)
+    );
+    const nextNaAstroufoAny = Math.max(
+      clampServerInt(existing.naAstroufoAny, 1_000_000),
+      clampServerInt(incoming.naAstroufoAny, 1_000_000)
+    );
+    const nextNewAllianceQuestUnlocked = Boolean(
+      existing.newAllianceQuestUnlocked ||
+        incoming.newAllianceQuestUnlocked ||
+        (nextNaGman4ByTvman >= 3 &&
+          nextNaGman4ByTitan >= 3 &&
+          nextNaGman4BySpeakerman >= 3 &&
+          nextNaJuggernautAny >= 2 &&
+          nextNaWatchmanAny >= 1 &&
+          nextNaDetainerAny >= 5 &&
+          nextNaAstroufoAny >= 1)
+    );
+    if (nextMafiaAchievement && nextNewAllianceQuestUnlocked) {
+      mergedUnlocked.upgrade_scientist = true;
     }
 
     const mergedClaimedIds = sanitizeGrantIds([
@@ -2064,8 +2321,17 @@ async function startServer() {
       scientistKilledAny: nextScientistKilledAny,
       skullKilledAny: nextSkullKilledAny,
       mafiaAchievementUnlocked: nextMafiaAchievement,
+      naGman4ByTvman: nextNaGman4ByTvman,
+      naGman4ByTitan: nextNaGman4ByTitan,
+      naGman4BySpeakerman: nextNaGman4BySpeakerman,
+      naJuggernautAny: nextNaJuggernautAny,
+      naWatchmanAny: nextNaWatchmanAny,
+      naDetainerAny: nextNaDetainerAny,
+      naAstroufoAny: nextNaAstroufoAny,
+      newAllianceQuestUnlocked: nextNewAllianceQuestUnlocked,
       playtimeSeconds: nextPlaytimeSeconds,
       claimedGrantIds: mergedClaimedIds,
+      wins: nextWins,
       updatedAt: Math.max(existingUpdatedAt, incomingUpdatedAt),
     };
 

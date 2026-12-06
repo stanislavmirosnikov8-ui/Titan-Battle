@@ -86,6 +86,38 @@
           "type": "boolean",
           "description": "Whether The Mafia achievement is completed (unlocks Semi-Titan Mafia)."
         },
+        "naGman4ByTvman": {
+          "type": "integer",
+          "description": "G-T 4.0 victories as Upgrade Titan TV Man for New Allince quest (3 target)."
+        },
+        "naGman4ByTitan": {
+          "type": "integer",
+          "description": "G-T 4.0 victories as Upgrade Titan Camera Man for New Allince quest (3 target)."
+        },
+        "naGman4BySpeakerman": {
+          "type": "integer",
+          "description": "G-T 4.0 victories as Upgrade Titan Speaker Man for New Allince quest (3 target)."
+        },
+        "naJuggernautAny": {
+          "type": "integer",
+          "description": "Astro Juggernaut victories for New Allince quest (2 target)."
+        },
+        "naWatchmanAny": {
+          "type": "integer",
+          "description": "Watch Man Of Doom victories for New Allince quest (1 target)."
+        },
+        "naDetainerAny": {
+          "type": "integer",
+          "description": "Astro Deteiner victories for New Allince quest (5 target)."
+        },
+        "naAstroufoAny": {
+          "type": "integer",
+          "description": "Astro UFO victories for New Allince quest (1 target)."
+        },
+        "newAllianceQuestUnlocked": {
+          "type": "boolean",
+          "description": "Whether the New Allince quest is completed or skipped."
+        },
         "playtimeSeconds": {
           "type": "integer",
           "description": "Cumulative active playtime in seconds (3600 unlocks Titan Clock Man)."
@@ -129,6 +161,14 @@
         "scientistKilledAny",
         "skullKilledAny",
         "mafiaAchievementUnlocked",
+        "naGman4ByTvman",
+        "naGman4ByTitan",
+        "naGman4BySpeakerman",
+        "naJuggernautAny",
+        "naWatchmanAny",
+        "naDetainerAny",
+        "naAstroufoAny",
+        "newAllianceQuestUnlocked",
         "playtimeSeconds",
         "claimedGrantIds",
         "schemaVersion",
