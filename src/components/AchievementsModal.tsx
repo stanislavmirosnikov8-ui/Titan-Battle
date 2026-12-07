@@ -24,6 +24,11 @@ import {
   loadNaAstroufoAny,
   isNewAllianceQuestUnlocked,
   NEW_ALLIANCE_SKIP_COST,
+  loadGbGman4Any,
+  loadGbSciByUsc,
+  loadGbSkullByMafia,
+  isGBossQuestUnlocked,
+  G_BOSS_SKIP_COST,
 } from '../utils/userProfile';
 
 interface AchievementsModalProps {
@@ -33,6 +38,7 @@ interface AchievementsModalProps {
   unlockedChars?: Record<string, boolean>;
   onSkipInjuredSpeakermanQuest?: () => void;
   onSkipNewAllianceQuest?: () => void;
+  onSkipGBossQuest?: () => void;
   onClose: () => void;
 }
 
@@ -43,6 +49,7 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
   unlockedChars,
   onSkipInjuredSpeakermanQuest,
   onSkipNewAllianceQuest,
+  onSkipGBossQuest,
   onClose,
 }) => {
   if (!isOpen) return null;
@@ -81,6 +88,12 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
   const naAstroufo = Math.min(1, loadNaAstroufoAny(userId));
   const newAllianceUnlocked = isNewAllianceQuestUnlocked(userId);
   const canSkipNewAlliance = coins >= NEW_ALLIANCE_SKIP_COST;
+
+  const gbGman4 = Math.min(35, loadGbGman4Any(userId));
+  const gbSci = Math.min(15, loadGbSciByUsc(userId));
+  const gbSkull = Math.min(20, loadGbSkullByMafia(userId));
+  const gBossUnlocked = isGBossQuestUnlocked(userId);
+  const canSkipGBoss = coins >= G_BOSS_SKIP_COST;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -453,6 +466,106 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
 
             <div className="mt-3 pt-2 border-t border-slate-800 text-[11px] text-amber-300 font-medium">
               Награда: открывает Upgrade Skibidi Scientis (вместе с «The Mafia»)
+            </div>
+          </div>
+
+          {/* G-Boss Quest */}
+          <div className="bg-slate-950 border-2 border-yellow-500/80 p-3.5 mb-4 text-left clip-chamfer-sm">
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-display text-sm font-bold text-yellow-300">
+                G-Boss
+              </span>
+              <span
+                className={`text-xs font-display px-2 py-0.5 clip-chamfer-sm font-black ${
+                  gBossUnlocked
+                    ? 'bg-emerald-500/20 border border-emerald-400 text-emerald-300'
+                    : 'bg-amber-500/20 border border-amber-400 text-amber-300'
+                }`}
+              >
+                {gBossUnlocked ? '✅ ПОЛУЧЕНО' : '🔒 НЕ ПОЛУЧЕНО'}
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              {[
+                { label: '1. Убить G-T 4.0 на любом персонаже', val: gbGman4, target: 35, barCls: 'bg-yellow-500' },
+                {
+                  label: '2. Убить Skibidi Scientist за Upgrade Skibidi Scientis',
+                  val: gbSci,
+                  target: 15,
+                  barCls: 'bg-amber-500',
+                },
+                {
+                  label: '3. Убить Skibidi Scull за Semi-Titan Mafia',
+                  val: gbSkull,
+                  target: 20,
+                  barCls: 'bg-orange-500',
+                },
+              ].map((row, idx) => {
+                const pct = Math.min(100, (row.val / row.target) * 100);
+                return (
+                  <div key={row.label} className={idx > 0 ? 'pt-2 border-t border-slate-800' : ''}>
+                    <p className="text-xs text-slate-300 mb-1.5">{row.label}</p>
+                    <div className="w-full bg-slate-800 h-3 border border-slate-600 rounded-none overflow-hidden relative">
+                      <div className={`h-full ${row.barCls} transition-all duration-300`} style={{ width: `${pct}%` }} />
+                    </div>
+                    <div className="flex justify-between text-[11px] font-mono-num text-slate-400 mt-1">
+                      <span>
+                        {row.val} / {row.target}
+                      </span>
+                      <span>{Math.round(pct)}%</span>
+                    </div>
+                  </div>
+                );
+              })}
+
+              <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+                <span className="text-xs text-yellow-200 font-semibold">+ Квест «The Mafia»</span>
+                <span
+                  className={`shrink-0 text-[11px] font-mono-num font-bold px-2 py-0.5 border ${
+                    mafiaUnlocked
+                      ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                      : 'bg-slate-800 border-slate-600 text-slate-400'
+                  }`}
+                >
+                  {mafiaUnlocked ? 'Выполнен ✅' : 'Требуется'}
+                </span>
+              </div>
+
+              <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+                <span className="text-xs text-yellow-200 font-semibold">+ Квест «New Allince»</span>
+                <span
+                  className={`shrink-0 text-[11px] font-mono-num font-bold px-2 py-0.5 border ${
+                    newAllianceUnlocked
+                      ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                      : 'bg-slate-800 border-slate-600 text-slate-400'
+                  }`}
+                >
+                  {newAllianceUnlocked ? 'Выполнен ✅' : 'Требуется'}
+                </span>
+              </div>
+            </div>
+
+            {!gBossUnlocked && onSkipGBossQuest && (
+              <div className="mt-3 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={onSkipGBossQuest}
+                  disabled={!canSkipGBoss}
+                  className={`arcade-btn w-full py-1.5 font-display text-xs font-black uppercase clip-chamfer-sm flex items-center justify-center gap-1.5 ${
+                    canSkipGBoss
+                      ? 'bg-amber-400 hover:bg-amber-300 border border-amber-200 text-slate-950 cursor-pointer'
+                      : 'bg-slate-800 border border-slate-600 text-slate-400 cursor-not-allowed'
+                  }`}
+                >
+                  <span>⏩ СКИПНУТЬ КВЕСТ</span>
+                  <span className="font-mono-num">({G_BOSS_SKIP_COST} 🪙)</span>
+                </button>
+              </div>
+            )}
+
+            <div className="mt-3 pt-2 border-t border-slate-800 text-[11px] text-yellow-300 font-medium">
+              Награда: открывает покупку G-T 5.0 за 35000 🪙 (вместе с «The Mafia» и «New Allince»)
             </div>
           </div>
 

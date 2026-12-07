@@ -39,6 +39,7 @@ import {
 } from './types/game';
 import { pvpClient } from './network/pvpClient';
 import { coopClient } from './network/coopClient';
+import { getSlotForKeyCode } from './utils/keybinds';
 import {
   CLOCKMAN_UNLOCK_PLAYTIME_SECONDS,
   getCustomNickname,
@@ -85,6 +86,13 @@ import {
   addNaAstroufoAny,
   isNewAllianceQuestUnlocked,
   unlockNewAllianceQuest,
+  G_BOSS_SKIP_COST,
+  addGbGman4Any,
+  addGbSciByUsc,
+  addGbSkullByMafia,
+  isGBossQuestUnlocked,
+  unlockGBossQuest,
+  isGt5EligibleForPurchase,
   incrementLocalWins,
   SaveAllCloudsResult,
   UserProfile,
@@ -312,6 +320,10 @@ export default function App() {
         naDetainerAny: snapshot.naDetainerAny || 0,
         naAstroufoAny: snapshot.naAstroufoAny || 0,
         newAllianceQuestUnlocked: Boolean(snapshot.newAllianceQuestUnlocked),
+        gbGman4Any: snapshot.gbGman4Any || 0,
+        gbSciByUsc: snapshot.gbSciByUsc || 0,
+        gbSkullByMafia: snapshot.gbSkullByMafia || 0,
+        gBossQuestUnlocked: Boolean(snapshot.gBossQuestUnlocked),
         playtimeSeconds: snapshot.playtimeSeconds || 0,
         claimedGrantIds: snapshot.claimedGrantIds || [],
       });
@@ -406,6 +418,12 @@ export default function App() {
         isNewAllianceQuestUnlocked(userProfile.id) &&
         isMafiaAchievementUnlocked(userProfile.id, Boolean(unlockedChars['executioner']))
       )
+    ) {
+      return;
+    }
+    if (
+      charId === 'gt5' &&
+      !isGt5EligibleForPurchase(userProfile.id, Boolean(unlockedChars['executioner']))
     ) {
       return;
     }
@@ -516,6 +534,33 @@ export default function App() {
       mafiaDone
         ? '🏆 Квест «New Allince» пропущен! Upgrade Skibidi Scientis разблокирован!'
         : '✅ Квест «New Allince» пропущен! Для получения завершите ещё квест «The Mafia».'
+    );
+    setTimeout(() => setGrantBanner(null), 6000);
+  }, [coins, userProfile.id, unlockedChars, scheduleFirestoreAutoSave]);
+
+  const handleSkipGBossQuest = useCallback(() => {
+    const skipCost = G_BOSS_SKIP_COST;
+    if (isGBossQuestUnlocked(userProfile.id)) return;
+    if (coins < skipCost) return;
+    unlockGBossQuest(userProfile.id);
+    const eligibleForGt5 = isGt5EligibleForPurchase(userProfile.id, Boolean(unlockedChars.executioner));
+    setCoins((prev) => {
+      const next = Math.max(0, prev - skipCost);
+      const snapshot = buildLocalProfileSnapshot(userProfile.id);
+      saveProfileEverywhere(userProfile.id, {
+        ...snapshot,
+        coins: next,
+        unlockedChars,
+        gBossQuestUnlocked: true,
+        updatedAt: Date.now(),
+      });
+      scheduleFirestoreAutoSave();
+      return next;
+    });
+    setGrantBanner(
+      eligibleForGt5
+        ? '✅ Квест «G-Boss» пропущен! G-T 5.0 теперь можно купить за 35000 🪙'
+        : '✅ Квест «G-Boss» пропущен! Для покупки G-T 5.0 завершите ещё «The Mafia» и «New Allince».'
     );
     setTimeout(() => setGrantBanner(null), 6000);
   }, [coins, userProfile.id, unlockedChars, scheduleFirestoreAutoSave]);
@@ -888,6 +933,42 @@ export default function App() {
                 },
                 mafiaAchievementUnlocked: Boolean(updatedSnapshot.mafiaAchievementUnlocked) || nowMafiaUnlocked,
                 newAllianceQuestUnlocked: Boolean(updatedSnapshot.newAllianceQuestUnlocked) || nowNewAllianceUnlocked,
+                updatedAt: Date.now(),
+              });
+              setHasUnsavedChanges(true);
+            }
+
+            // "G-Boss" quest progress
+            const wasGBossUnlocked = isGBossQuestUnlocked(userProfile.id);
+            let gBossChanged = false;
+            if (result.enemyId === 'gman4') {
+              addGbGman4Any(userProfile.id, 1);
+              gBossChanged = true;
+            } else if (result.enemyId === 'scientist' && result.charId === 'upgrade_scientist') {
+              addGbSciByUsc(userProfile.id, 1);
+              gBossChanged = true;
+            } else if (result.enemyId === 'skull' && result.charId === 'mafia') {
+              addGbSkullByMafia(userProfile.id, 1);
+              gBossChanged = true;
+            }
+            if (gBossChanged) {
+              const nowGBossUnlocked = isGBossQuestUnlocked(userProfile.id);
+              if (nowGBossUnlocked) {
+                unlockGBossQuest(userProfile.id);
+                if (!wasGBossUnlocked) {
+                  const allThreeDone = isGt5EligibleForPurchase(userProfile.id, hasExec);
+                  setGrantBanner(
+                    allThreeDone
+                      ? '🏆 Квест «G-Boss» выполнен! G-T 5.0 доступен к покупке за 35000 🪙'
+                      : '✅ Квест «G-Boss» выполнен! Для покупки G-T 5.0 нужны также «The Mafia» и «New Allince».'
+                  );
+                  setTimeout(() => setGrantBanner(null), 6500);
+                }
+              }
+              const updatedGBossSnap = buildLocalProfileSnapshot(userProfile.id);
+              saveProfileEverywhere(userProfile.id, {
+                ...updatedGBossSnap,
+                gBossQuestUnlocked: Boolean(updatedGBossSnap.gBossQuestUnlocked) || nowGBossUnlocked,
                 updatedAt: Date.now(),
               });
               setHasUnsavedChanges(true);
@@ -1322,26 +1403,13 @@ export default function App() {
 
       engine.setKey(e.code, true);
 
-      if (e.code === 'Digit1') {
-        engine.triggerSkill(0);
-      } else if (e.code === 'Digit2' || e.code === 'KeyQ') {
-        engine.triggerSkill(1);
-      } else if (e.code === 'Digit3' || e.code === 'KeyE') {
-        engine.triggerSkill(2);
-      } else if (e.code === 'Digit4' || e.code === 'KeyR') {
-        engine.triggerSkill(3);
-      } else if (e.code === 'Digit5' || e.code === 'KeyF' || e.code === 'Space') {
-        engine.triggerSkill(4);
-      } else if (e.code === 'Digit6' || e.code === 'KeyC' || e.code === 'KeyT') {
-        engine.triggerSkill(5);
-      } else if (e.code === 'Digit7' || e.code === 'KeyX') {
-        engine.triggerSkill(6);
-      } else if (e.code === 'Digit8' || e.code === 'KeyZ') {
-        engine.triggerSkill(7);
-      } else if (e.code === 'Digit9' || e.code === 'KeyG') {
-        engine.triggerSkill(8);
-      } else if (e.code === 'Escape') {
+      if (e.code === 'Escape') {
         handleOpenMenu();
+      } else {
+        const boundSlot = getSlotForKeyCode(e.code);
+        if (boundSlot !== null) {
+          engine.triggerSkill(boundSlot);
+        }
       }
     };
 
@@ -1456,6 +1524,11 @@ export default function App() {
       naAstroufoAny: Math.max(currentSnapshot.naAstroufoAny || 0, parsed.naAstroufoAny || 0),
       newAllianceQuestUnlocked:
         Boolean(currentSnapshot.newAllianceQuestUnlocked) || Boolean(parsed.newAllianceQuestUnlocked),
+      gbGman4Any: Math.max(currentSnapshot.gbGman4Any || 0, parsed.gbGman4Any || 0),
+      gbSciByUsc: Math.max(currentSnapshot.gbSciByUsc || 0, parsed.gbSciByUsc || 0),
+      gbSkullByMafia: Math.max(currentSnapshot.gbSkullByMafia || 0, parsed.gbSkullByMafia || 0),
+      gBossQuestUnlocked:
+        Boolean(currentSnapshot.gBossQuestUnlocked) || Boolean(parsed.gBossQuestUnlocked),
       playtimeSeconds: Math.max(currentSnapshot.playtimeSeconds || 0, parsed.playtimeSeconds || 0),
       claimedGrantIds: currentSnapshot.claimedGrantIds,
       updatedAt: Date.now(),
@@ -1471,6 +1544,13 @@ export default function App() {
     ) {
       mergedProfile.newAllianceQuestUnlocked = true;
     }
+    if (
+      mergedProfile.gbGman4Any >= 35 &&
+      mergedProfile.gbSciByUsc >= 15 &&
+      mergedProfile.gbSkullByMafia >= 20
+    ) {
+      mergedProfile.gBossQuestUnlocked = true;
+    }
     if (mergedProfile.mafiaAchievementUnlocked) {
       mergedProfile.unlockedChars.mafia = true;
       unlockMafiaAchievement(userProfile.id);
@@ -1480,6 +1560,9 @@ export default function App() {
       if (mergedProfile.mafiaAchievementUnlocked) {
         mergedProfile.unlockedChars.upgrade_scientist = true;
       }
+    }
+    if (mergedProfile.gBossQuestUnlocked) {
+      unlockGBossQuest(userProfile.id);
     }
 
     await saveProfileEverywhere(userProfile.id, mergedProfile, true);
@@ -1827,10 +1910,16 @@ export default function App() {
             if (!autoAim) {
               engineRef.current?.setMouseScreenPosition(e.clientX, e.clientY);
             }
-            if (e.button === 0) {
-              engineRef.current?.triggerSkill(0);
-            } else if (e.button === 2) {
-              engineRef.current?.triggerSkill(1);
+            const mouseKey = e.button === 0 ? 'Mouse0' : e.button === 2 ? 'Mouse2' : e.button === 1 ? 'Mouse1' : '';
+            if (mouseKey) {
+              const mappedSlot = getSlotForKeyCode(mouseKey);
+              if (mappedSlot !== null) {
+                engineRef.current?.triggerSkill(mappedSlot);
+              } else if (e.button === 0) {
+                engineRef.current?.triggerSkill(0);
+              } else if (e.button === 2) {
+                engineRef.current?.triggerSkill(1);
+              }
             }
           }}
           onContextMenu={(e) => e.preventDefault()}
@@ -1917,6 +2006,7 @@ export default function App() {
         onUnlockChar={handleUnlockChar}
         onSkipInjuredSpeakermanQuest={handleSkipInjuredSpeakermanQuest}
         onSkipNewAllianceQuest={handleSkipNewAllianceQuest}
+        onSkipGBossQuest={handleSkipGBossQuest}
         onOpenSecretCode={() => setSecretCodeModalOpen(true)}
         onOpenAchievements={() => setAchievementsOpen(true)}
         onOpenLeaderboards={() => setLeaderboardOpen(true)}
@@ -1974,6 +2064,7 @@ export default function App() {
         unlockedChars={unlockedChars}
         onSkipInjuredSpeakermanQuest={handleSkipInjuredSpeakermanQuest}
         onSkipNewAllianceQuest={handleSkipNewAllianceQuest}
+        onSkipGBossQuest={handleSkipGBossQuest}
         onClose={() => setAchievementsOpen(false)}
       />
 

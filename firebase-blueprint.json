@@ -118,6 +118,22 @@
           "type": "boolean",
           "description": "Whether the New Allince quest is completed or skipped."
         },
+        "gbGman4Any": {
+          "type": "integer",
+          "description": "G-T 4.0 victories for G-Boss quest (35 target)."
+        },
+        "gbSciByUsc": {
+          "type": "integer",
+          "description": "Skibidi Scientist victories as Upgrade Skibidi Scientis for G-Boss quest (15 target)."
+        },
+        "gbSkullByMafia": {
+          "type": "integer",
+          "description": "Skibidi Scull victories as Semi-Titan Mafia for G-Boss quest (20 target)."
+        },
+        "gBossQuestUnlocked": {
+          "type": "boolean",
+          "description": "Whether the G-Boss quest is completed or skipped."
+        },
         "playtimeSeconds": {
           "type": "integer",
           "description": "Cumulative active playtime in seconds (3600 unlocks Titan Clock Man)."
@@ -169,6 +185,10 @@
         "naDetainerAny",
         "naAstroufoAny",
         "newAllianceQuestUnlocked",
+        "gbGman4Any",
+        "gbSciByUsc",
+        "gbSkullByMafia",
+        "gBossQuestUnlocked",
         "playtimeSeconds",
         "claimedGrantIds",
         "schemaVersion",

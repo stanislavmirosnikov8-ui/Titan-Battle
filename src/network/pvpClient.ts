@@ -39,6 +39,7 @@ const VALID_CHARACTER_IDS = new Set<CharacterId>([
   'injured_speakerman',
   'mafia',
   'upgrade_scientist',
+  'gt5',
 ]);
 
 const P2P_ICE_SERVERS: RTCIceServer[] = [
@@ -127,12 +128,17 @@ function normalizeWsUrl(raw: string): string | null {
   }
 }
 
+const DEFAULT_CLOUD_BACKEND = 'https://ais-dev-ql2sbaavh5d3brlpkda2f6-742002135758.europe-west2.run.app';
+
 function resolveExplicitWsUrl(): string | null {
   const env = (typeof import.meta !== 'undefined' && (import.meta as any).env) || {};
   const explicitWs = typeof env.VITE_WS_URL === 'string' ? normalizeWsUrl(env.VITE_WS_URL) : null;
   if (explicitWs) return explicitWs;
   const apiBase = typeof env.VITE_API_BASE === 'string' ? normalizeWsUrl(env.VITE_API_BASE) : null;
   if (apiBase) return apiBase;
+  if (typeof window !== 'undefined' && window.location.hostname.toLowerCase().endsWith('.github.io')) {
+    return normalizeWsUrl(DEFAULT_CLOUD_BACKEND);
+  }
   return null;
 }
 

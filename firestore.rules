@@ -62,7 +62,8 @@ service cloud.firestore {
           'injured_titan',
           'injured_speakerman',
           'mafia',
-          'upgrade_scientist'
+          'upgrade_scientist',
+          'gt5'
         ]);
     }
 
@@ -102,6 +103,10 @@ service cloud.firestore {
           'naDetainerAny',
           'naAstroufoAny',
           'newAllianceQuestUnlocked',
+          'gbGman4Any',
+          'gbSciByUsc',
+          'gbSkullByMafia',
+          'gBossQuestUnlocked',
           'playtimeSeconds',
           'claimedGrantIds',
           'schemaVersion',
@@ -136,6 +141,10 @@ service cloud.firestore {
           'naDetainerAny',
           'naAstroufoAny',
           'newAllianceQuestUnlocked',
+          'gbGman4Any',
+          'gbSciByUsc',
+          'gbSkullByMafia',
+          'gBossQuestUnlocked',
           'playtimeSeconds',
           'claimedGrantIds',
           'schemaVersion',
@@ -172,6 +181,10 @@ service cloud.firestore {
         isNonNegInt(data.naDetainerAny, 1000000) &&
         isNonNegInt(data.naAstroufoAny, 1000000) &&
         data.newAllianceQuestUnlocked is bool &&
+        isNonNegInt(data.gbGman4Any, 1000000) &&
+        isNonNegInt(data.gbSciByUsc, 1000000) &&
+        isNonNegInt(data.gbSkullByMafia, 1000000) &&
+        data.gBossQuestUnlocked is bool &&
         isNonNegInt(data.playtimeSeconds, 1000000000) &&
         isValidBoundedStringList(data.claimedGrantIds, 100, 48) &&
         data.schemaVersion is int &&
@@ -321,6 +334,9 @@ service cloud.firestore {
             (!('naWatchmanAny' in existing()) || incoming().naWatchmanAny >= existing().naWatchmanAny) &&
             (!('naDetainerAny' in existing()) || incoming().naDetainerAny >= existing().naDetainerAny) &&
             (!('naAstroufoAny' in existing()) || incoming().naAstroufoAny >= existing().naAstroufoAny) &&
+            (!('gbGman4Any' in existing()) || incoming().gbGman4Any >= existing().gbGman4Any) &&
+            (!('gbSciByUsc' in existing()) || incoming().gbSciByUsc >= existing().gbSciByUsc) &&
+            (!('gbSkullByMafia' in existing()) || incoming().gbSkullByMafia >= existing().gbSkullByMafia) &&
             incoming().playtimeSeconds >= existing().playtimeSeconds &&
             (!existing().juggernautKilledByTvman || incoming().juggernautKilledByTvman) &&
             (!existing().tvmanAchievementUnlocked || incoming().tvmanAchievementUnlocked) &&
@@ -329,6 +345,7 @@ service cloud.firestore {
             (!('speakermanAchievementUnlocked' in existing()) || !existing().speakermanAchievementUnlocked || incoming().speakermanAchievementUnlocked) &&
             (!('mafiaAchievementUnlocked' in existing()) || !existing().mafiaAchievementUnlocked || incoming().mafiaAchievementUnlocked) &&
             (!('newAllianceQuestUnlocked' in existing()) || !existing().newAllianceQuestUnlocked || incoming().newAllianceQuestUnlocked) &&
+            (!('gBossQuestUnlocked' in existing()) || !existing().gBossQuestUnlocked || incoming().gBossQuestUnlocked) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'linkedGameIds',
               'coins',
@@ -356,6 +373,10 @@ service cloud.firestore {
               'naDetainerAny',
               'naAstroufoAny',
               'newAllianceQuestUnlocked',
+              'gbGman4Any',
+              'gbSciByUsc',
+              'gbSkullByMafia',
+              'gBossQuestUnlocked',
               'playtimeSeconds',
               'claimedGrantIds',
               'updatedAt'
@@ -391,6 +412,10 @@ service cloud.firestore {
               'naDetainerAny',
               'naAstroufoAny',
               'newAllianceQuestUnlocked',
+              'gbGman4Any',
+              'gbSciByUsc',
+              'gbSkullByMafia',
+              'gBossQuestUnlocked',
               'playtimeSeconds',
               'claimedGrantIds',
               'updatedAt'

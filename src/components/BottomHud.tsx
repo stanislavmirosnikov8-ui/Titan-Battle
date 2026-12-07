@@ -2,6 +2,8 @@ import React, { useRef, useState } from 'react';
 import { CHARACTERS } from '../data/roster';
 import { CharacterId, HudSnapshot } from '../types/game';
 import { SkillIcon } from './SkillIcon';
+import { getKeyHintForSlot } from '../utils/keybinds';
+import { getSkillEnglishName } from '../utils/skillDetails';
 
 interface BottomHudProps {
   charId: CharacterId;
@@ -22,7 +24,7 @@ export const BottomHud: React.FC<BottomHudProps> = ({
   const pointerIdRef = useRef<number | null>(null);
   const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
 
-  if (hud.cutsceneActive || hud.coopDowned) return null;
+  if (hud.cutsceneActive || hud.gt5CutsceneActive || hud.coopDowned) return null;
 
   const hero = CHARACTERS[charId];
   const skills = hud.activeSkills ?? hero.skills;
@@ -304,6 +306,34 @@ export const BottomHud: React.FC<BottomHudProps> = ({
               )}
             </div>
           )}
+        {charId === 'gt5' &&
+          (hud.gt5BattleMode ||
+            hud.gt5LaserActive ||
+            (hud.gt5InvisibleRemaining ?? 0) > 0 ||
+            hud.gt5ArmsDetached) && (
+            <div className="flex flex-wrap justify-end gap-1">
+              {hud.gt5BattleMode && (
+                <div className="px-2 py-0.5 bg-orange-500/25 border border-orange-400/85 text-[10px] font-display font-bold text-orange-200 tracking-wide uppercase">
+                  ⚔️ Боевой режим
+                </div>
+              )}
+              {(hud.gt5InvisibleRemaining ?? 0) > 0 && (
+                <div className="px-2 py-0.5 bg-slate-200/20 border border-slate-300/85 text-[10px] font-display font-bold text-slate-100 tracking-wide uppercase">
+                  👻 Невидимость: {(hud.gt5InvisibleRemaining ?? 0).toFixed(1)}с
+                </div>
+              )}
+              {hud.gt5LaserActive && (
+                <div className="px-2 py-0.5 bg-yellow-500/25 border border-yellow-400/85 text-[10px] font-display font-bold text-yellow-100 tracking-wide uppercase">
+                  ⚡ Лазеры ВКЛ (R/4 выкл)
+                </div>
+              )}
+              {hud.gt5ArmsDetached && (
+                <div className="px-2 py-0.5 bg-amber-500/25 border border-amber-400/85 text-[10px] font-display font-bold text-amber-200 tracking-wide uppercase">
+                  🦾 Руки: Л {Math.max(0, Math.ceil(hud.gt5ArmHpLeft ?? 0))}/70 · П {Math.max(0, Math.ceil(hud.gt5ArmHpRight ?? 0))}/70 ({(hud.gt5DetachedRemaining ?? 0).toFixed(1)}с)
+                </div>
+              )}
+            </div>
+          )}
         <div className="flex flex-wrap justify-end gap-1 sm:gap-1.5">
           {skills.map((skill, idx) => {
             const cd = hud.cooldowns[idx] ?? 0;
@@ -347,6 +377,19 @@ export const BottomHud: React.FC<BottomHudProps> = ({
               charId === 'upgrade_scientist' && idx === 2 && Boolean(hud.upgradeScientistLaserActive);
             const isUscSoundActive =
               charId === 'upgrade_scientist' && idx === 3 && (hud.upgradeScientistSoundBlastRemaining ?? 0) > 0;
+            const isGt5LaserToggleOn =
+              charId === 'gt5' && idx === 3 && Boolean(hud.gt5LaserActive);
+            const isGt5InvisToggleOn =
+              charId === 'gt5' && Boolean(hud.gt5BattleMode) && idx === 2 && (hud.gt5InvisibleRemaining ?? 0) > 0;
+            const isGt5ArmsDetachedActive =
+              charId === 'gt5' && !Boolean(hud.gt5BattleMode) && idx === 5 && Boolean(hud.gt5ArmsDetached);
+            const isGt5Disabled =
+              charId === 'gt5' &&
+              ((Boolean(hud.gt5ArmsDetached) &&
+                (skill.id === 'gt5_punch' ||
+                  skill.id === 'gt5_sword' ||
+                  skill.id === 'gt5_ground_slam')) ||
+                (!Boolean(hud.gt5ArmsDetached) && skill.id === 'gt5_miss_me'));
             const isToggleActive =
               isSpeakerCoreToggleOn ||
               isInjuredSpeakerCoreToggleOn ||
@@ -356,7 +399,10 @@ export const BottomHud: React.FC<BottomHudProps> = ({
               isMafiaSprayToggleOn ||
               isMafiaLasersToggleOn ||
               isUscReflectToggleOn ||
-              isUscLaserToggleOn;
+              isUscLaserToggleOn ||
+              isGt5LaserToggleOn ||
+              isGt5InvisToggleOn ||
+              isGt5ArmsDetachedActive;
             const isJetpackRestricted =
               (charId === 'speakerman' && Boolean(hud.speakermanJetpackActive) && idx !== 2 && idx !== 4) ||
               (charId === 'executioner' && Boolean(hud.execEnergyBlockActive) && idx !== 5) ||
@@ -366,7 +412,7 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                   (hud.injuredSpeakermanSpinRemaining ?? 0) > 0) &&
                 !isInjuredSpeakerCoreToggleOn);
             const onCooldown = isBruteAssistUsed || isInfinite || (cd > 0.05 && !isToggleActive);
-            const isDisabled = onCooldown || isJetpackRestricted;
+            const isDisabled = onCooldown || isJetpackRestricted || isGt5Disabled;
             const pct = isBruteAssistUsed || isInfinite
               ? 100
               : onCooldown
@@ -384,7 +430,7 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                   onTriggerSkill(skill.slot);
                 }}
                 disabled={isDisabled}
-                title={`${skill.name} (${skill.keyHint})`}
+                title={`${getSkillEnglishName(skill.id, skill.name)} (${getKeyHintForSlot(skill.slot)})`}
                 style={{
                   background: isDisabled
                     ? 'rgba(2, 6, 23, 0.94)'
@@ -411,13 +457,15 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                             ? '#4ade80'
                             : isMafiaSprayToggleOn || isMafiaSpinActive
                               ? '#a3e635'
-                              : isMafiaLasersToggleOn || isUscLaserToggleOn
+                              : isMafiaLasersToggleOn || isUscLaserToggleOn || isGt5LaserToggleOn
                                 ? '#facc15'
-                                : isClockTimeStopActive
+                                : isClockTimeStopActive || isGt5InvisToggleOn
                                   ? '#cbd5e1'
-                                  : isDisabled
-                                    ? '#334155'
-                                    : accentColor,
+                                  : isGt5ArmsDetachedActive
+                                    ? '#fb923c'
+                                    : isDisabled
+                                      ? '#334155'
+                                      : accentColor,
                 }}
                 className={`skill-btn clip-chamfer-sm relative overflow-hidden transition-transform active:scale-95 ${
                   isEightSkills
@@ -449,18 +497,20 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                             ? 'ring-2 ring-emerald-400/60 animate-pulse'
                             : isMafiaSprayToggleOn || isMafiaSpinActive
                               ? 'ring-2 ring-lime-400/75 animate-pulse'
-                              : isMafiaLasersToggleOn || isUscLaserToggleOn
+                              : isMafiaLasersToggleOn || isUscLaserToggleOn || isGt5LaserToggleOn
                                 ? 'ring-2 ring-yellow-400/75 animate-pulse'
-                                : isClockTimeStopActive
+                                : isClockTimeStopActive || isGt5InvisToggleOn
                                   ? 'ring-2 ring-slate-300/60 animate-pulse'
-                                  : isDisabled
-                                    ? 'opacity-65 cursor-not-allowed'
-                                    : 'hover:brightness-125'
+                                  : isGt5ArmsDetachedActive
+                                    ? 'ring-2 ring-orange-400/70 animate-pulse'
+                                    : isDisabled
+                                      ? 'opacity-65 cursor-not-allowed'
+                                      : 'hover:brightness-125'
                 }`}
               >
                 {/* Tactical Corner Keycap Badge */}
                 <span className="absolute top-0.5 right-1 z-20 font-mono text-[7px] sm:text-[8px] font-black text-slate-400/90 leading-none select-none pointer-events-none">
-                  {isBruteAssistUsed ? '1/1' : isInfinite ? '∞' : skill.keyHint}
+                  {isBruteAssistUsed ? '1/1' : isInfinite ? '∞' : getKeyHintForSlot(skill.slot)}
                 </span>
 
                 {/* Cooldown Dark Overlay with Top Laser Edge */}
@@ -489,7 +539,8 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                       isUscSoundActive ||
                       isClockTimeStopActive ||
                       isTvmanAbsorbActive ||
-                      isMafiaSpinActive
+                      isMafiaSpinActive ||
+                      isGt5ArmsDetachedActive
                     }
                   />
                 </div>
@@ -513,17 +564,23 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                           ? 'ВЕРНУТЬ'
                           : isMafiaSprayToggleOn || isMafiaLasersToggleOn
                             ? 'ВКЛ'
-                            : isToggleActive
-                              ? 'ВЫКЛ'
-                              : isMafiaSpinActive
-                                ? `${(hud.mafiaSpinRemaining ?? 0).toFixed(1)}с`
-                                : isTvmanAbsorbActive || isInjuredSpeakerChannelActive || isUscSoundActive
-                                  ? 'АКТИВ'
-                                  : onCooldown
-                                    ? `${cd.toFixed(1)}с`
-                                    : isJetpackRestricted
-                                      ? 'Блок'
-                                      : skill.shortLabel}
+                            : isGt5ArmsDetachedActive
+                              ? 'ВЕРНУТЬ'
+                              : isToggleActive
+                                ? 'ВЫКЛ'
+                                : isMafiaSpinActive
+                                  ? `${(hud.mafiaSpinRemaining ?? 0).toFixed(1)}с`
+                                  : isTvmanAbsorbActive || isInjuredSpeakerChannelActive || isUscSoundActive
+                                    ? 'АКТИВ'
+                                    : onCooldown
+                                      ? `${cd.toFixed(1)}с`
+                                      : isGt5Disabled
+                                        ? skill.id === 'gt5_miss_me'
+                                          ? 'Нужны руки'
+                                          : 'Без рук'
+                                        : isJetpackRestricted
+                                          ? 'Блок'
+                                          : skill.shortLabel}
                 </span>
               </button>
             );

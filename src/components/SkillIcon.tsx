@@ -928,6 +928,153 @@ export const SkillIcon: React.FC<SkillIconProps> = ({
           </svg>
         );
 
+      case 'gt5_punch':
+        // G-T 5.0: heavy armored orange-core power punch
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <rect x="5" y="10" width="15" height="12" rx="2.5" fill="#451a03" stroke="#f59e0b" strokeWidth="1.6" />
+            <rect x="20" y="12" width="6" height="8" rx="1.5" fill="#ea580c" stroke="#fdba74" strokeWidth="1.5" />
+            <path d="M9 14h8M9 18h8" stroke="#fb923c" strokeWidth="1.6" strokeLinecap="round" />
+            <circle cx="27" cy="16" r="2.5" fill="#fef08a" />
+          </svg>
+        );
+
+      case 'gt5_head_blasters':
+        // G-T 5.0: rapid barrage of 20 orange orbs from head cannons
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <rect x="4" y="11" width="7" height="4" rx="1" fill="#7c2d12" stroke="#fb923c" strokeWidth="1.3" />
+            <rect x="4" y="17" width="7" height="4" rx="1" fill="#7c2d12" stroke="#fb923c" strokeWidth="1.3" />
+            <circle cx="16" cy="10" r="2.6" fill="#f97316" stroke="#fed7aa" strokeWidth="1" />
+            <circle cx="23" cy="12" r="2.6" fill="#fb923c" stroke="#fef08a" strokeWidth="1" />
+            <circle cx="17" cy="16" r="2.8" fill="#ea580c" stroke="#fed7aa" strokeWidth="1" />
+            <circle cx="25" cy="16" r="2.4" fill="#facc15" stroke="#ffffff" strokeWidth="1" />
+            <circle cx="16" cy="22" r="2.6" fill="#f97316" stroke="#fed7aa" strokeWidth="1" />
+            <circle cx="23" cy="20" r="2.6" fill="#fb923c" stroke="#fef08a" strokeWidth="1" />
+          </svg>
+        );
+
+      case 'gt5_core_shot':
+        // G-T 5.0: yellow core orb with purple sparks
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <circle cx="16" cy="16" r="8.5" stroke="#a855f7" strokeWidth="1.8" strokeDasharray="3 2.5" />
+            <circle cx="16" cy="16" r="5.5" fill="#facc15" stroke="#fef08a" strokeWidth="1.5" />
+            <circle cx="16" cy="16" r="2.2" fill="#ffffff" />
+            <path d="M6 9l4 3M26 9l-4 3M6 23l4-3M26 23l-4-3" stroke="#c084fc" strokeWidth="1.7" strokeLinecap="round" />
+          </svg>
+        );
+
+      case 'gt5_lasers':
+      case 'gt5_battle_lasers':
+        // G-T 5.0: intense golden laser beams
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <circle cx="6.5" cy="9" r="3" fill="#713f12" stroke="#facc15" strokeWidth="1.4" />
+            <circle cx="6.5" cy="23" r="3" fill="#713f12" stroke="#facc15" strokeWidth="1.4" />
+            <path d="M9.5 9L28 14M9.5 23L28 18" stroke="#facc15" strokeWidth="3.2" strokeLinecap="round" opacity="0.7" />
+            <path d="M9.5 9L28 14M9.5 23L28 18" stroke="#fef9c3" strokeWidth="1.4" strokeLinecap="round" />
+            <circle cx="27.5" cy="16" r="3" fill="#fde047" />
+          </svg>
+        );
+
+      case 'gt5_shield':
+        // G-T 5.0: yellow energy shield (150 HP)
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <path d="M16 4l10 4v8c0 7-6 11-10 12-4-1-10-5-10-12V8l10-4z" fill="#713f12" stroke="#facc15" strokeWidth="1.8" />
+            <path d="M16 8l6 2.5v5c0 4.5-4 7-6 8-2-1-6-3.5-6-8v-5l6-2.5z" fill="#a16207" stroke="#fef08a" strokeWidth="1.2" />
+            <circle cx="16" cy="15" r="2.2" fill="#fef9c3" />
+          </svg>
+        );
+
+      case 'gt5_detach_arms':
+        // G-T 5.0: twin flying detached drone arms firing lasers
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <rect x="4" y="6" width="11" height="6" rx="2" fill="#451a03" stroke="#fb923c" strokeWidth="1.4" />
+            <path d="M15 9h12" stroke="#facc15" strokeWidth="2.4" strokeLinecap="round" />
+            <rect x="4" y="20" width="11" height="6" rx="2" fill="#451a03" stroke="#fb923c" strokeWidth="1.4" />
+            <path d="M15 23h12" stroke="#facc15" strokeWidth="2.4" strokeLinecap="round" />
+            <path d="M8 14l2-2 2 2M8 18l2 2 2-2" stroke="#fde047" strokeWidth="1.3" strokeLinecap="round" />
+          </svg>
+        );
+
+      case 'gt5_mode_battle':
+        // G-T 5.0: switch to Battle Mode (dual orange energy blades)
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <path d="M7 24L22 6l4 2-15 18-4-2z" fill="#ea580c" stroke="#fdba74" strokeWidth="1.4" />
+            <path d="M25 24L10 6 6 8l15 18 4-2z" fill="#f97316" stroke="#fef08a" strokeWidth="1.4" />
+            <circle cx="16" cy="16" r="3" fill="#fff7ed" stroke="#f59e0b" strokeWidth="1.3" />
+          </svg>
+        );
+
+      case 'gt5_mode_normal':
+        // G-T 5.0: return to Normal Mode
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <circle cx="16" cy="16" r="9" stroke="#f59e0b" strokeWidth="1.8" strokeDasharray="5 3" />
+            <path d="M12 9l4-3v6zM20 23l-4 3v-6z" fill="#fde047" stroke="#fef9c3" strokeWidth="1" />
+          </svg>
+        );
+
+      case 'gt5_miss_me':
+        // G-T 5.0: teleport behind enemy ambush + arm reattach slam
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <circle cx="16" cy="16" r="11" stroke="#ef4444" strokeWidth="1.5" strokeDasharray="3 2.5" />
+            <path d="M6 16h8l-3-3M26 16h-8l3 3" stroke="#facc15" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="16" cy="16" r="3.5" fill="#f97316" stroke="#fef08a" strokeWidth="1.3" />
+          </svg>
+        );
+
+      case 'gt5_sword':
+        // G-T 5.0: glowing orange arm energy blade slash
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <rect x="4" y="21" width="7" height="6" rx="1.5" fill="#451a03" stroke="#fb923c" strokeWidth="1.3" />
+            <path d="M10 22L26 6l2 2-12 16-6-2z" fill="#f97316" stroke="#fed7aa" strokeWidth="1.5" />
+            <path d="M13 19L26 6" stroke="#fff7ed" strokeWidth="1.3" strokeLinecap="round" />
+          </svg>
+        );
+
+      case 'gt5_ground_slam':
+        // G-T 5.0: grab and double-arm ground slam
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <path d="M10 6v12M22 6v12" stroke="#fb923c" strokeWidth="3" strokeLinecap="round" />
+            <path d="M7 15l3 4 3-4M19 15l3 4 3-4" fill="#f97316" stroke="#fed7aa" strokeWidth="1.3" />
+            <path d="M4 25h24M6 28l5-2 5 3 5-3 5 2" stroke="#facc15" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        );
+
+      case 'gt5_invisibility':
+        // G-T 5.0: stealth cloak invisibility
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <path
+              d="M9 26V14a7 7 0 0 1 14 0v12l-3.5-2.5L16 26l-3.5-2.5L9 26z"
+              fill="#334155"
+              fillOpacity="0.6"
+              stroke="#cbd5e1"
+              strokeWidth="1.6"
+              strokeDasharray="3 2"
+            />
+            <circle cx="13.5" cy="14" r="1.5" fill="#fb923c" />
+            <circle cx="18.5" cy="14" r="1.5" fill="#fb923c" />
+          </svg>
+        );
+
+      case 'gt5_shield_bash':
+        // G-T 5.0: forward energy shield charge
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <path d="M17 5l9 3.5v7c0 6-5 9.5-9 10.5-4-1-9-4.5-9-10.5v-7L17 5z" fill="#a16207" stroke="#facc15" strokeWidth="1.7" />
+            <path d="M3 12h6M2 16h8M4 20h5" stroke="#fef08a" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+        );
+
       default:
         // Graceful fallback: high-contrast emoji if no SVG match
         return <span className="text-base sm:text-lg leading-none">{fallbackEmoji ?? '⚔️'}</span>;

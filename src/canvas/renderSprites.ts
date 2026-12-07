@@ -50,6 +50,12 @@ export type AttackAnimKind =
   | 'usc_sound_blast'
   | 'usc_mafia_help'
   | 'usc_teleport_hands'
+  | 'gt5_punch'
+  | 'gt5_sword'
+  | 'gt5_slam'
+  | 'gt5_shield_bash'
+  | 'gt5_head_blasters'
+  | 'gt5_core_shot'
   | 'flame'
   | 'energy_block';
 
@@ -142,6 +148,16 @@ export interface SpriteRenderOptions {
   upgradeScientistReflectActive?: boolean;
   upgradeScientistLaserActive?: boolean;
   upgradeScientistGrabActive?: boolean;
+  gt5BattleMode?: boolean;
+  gt5Invisible?: boolean;
+  gt5HideLeftArm?: boolean;
+  gt5HideRightArm?: boolean;
+  gt5LaserActive?: boolean;
+  gt5ShieldRushActive?: boolean;
+  gt5SlamPhase?: number;
+  detainerArmless?: boolean;
+  detainerSelfHitSpark?: boolean;
+  detainerRedEyeLaserActive?: boolean;
 }
 
 function lobbyGagProgress(
@@ -1958,6 +1974,10 @@ export function getHeroCoreWorldPos(
     const sp = getUpgradeScientistPoseParams(radius * (opts.scaleMultiplier ?? 1), opts);
     return toWorldPoint(x, y - sp.stepBounce, sp.facingLeft, sp.bodyLean, sp.coreLocal.x, sp.coreLocal.y);
   }
+  if (charId === 'gt5') {
+    const gp = getGt5PoseParams(radius, opts);
+    return toWorldPoint(x, y - gp.stepBounce, gp.facingLeft, gp.bodyLean, gp.coreLocal.x, gp.coreLocal.y);
+  }
   const pose = computeHeroPose(charId, {
     angle: opts.angle,
     time: opts.time,
@@ -2020,6 +2040,13 @@ export function getHeroHandWorldPositions(
     return [
       toWorldPoint(x, y - sp.stepBounce, sp.facingLeft, sp.bodyLean, sp.backHandLocal.x, sp.backHandLocal.y),
       toWorldPoint(x, y - sp.stepBounce, sp.facingLeft, sp.bodyLean, sp.frontHandLocal.x, sp.frontHandLocal.y),
+    ];
+  }
+  if (charId === 'gt5') {
+    const gp = getGt5PoseParams(radius, opts);
+    return [
+      toWorldPoint(x, y - gp.stepBounce, gp.facingLeft, gp.bodyLean, gp.leftHandLocal.x, gp.leftHandLocal.y),
+      toWorldPoint(x, y - gp.stepBounce, gp.facingLeft, gp.bodyLean, gp.rightHandLocal.x, gp.rightHandLocal.y),
     ];
   }
   const pose = computeHeroPose(charId, {
@@ -2109,6 +2136,13 @@ export function getHeroLaserWorldOrigins(
   if (charId === 'upgrade_scientist') {
     const origins = getUpgradeScientistLaserOrigins(x, y, radius, opts);
     return [origins[0], origins[1]];
+  }
+  if (charId === 'gt5') {
+    const gp = getGt5PoseParams(radius, opts);
+    return [
+      toWorldPoint(x, y - gp.stepBounce, gp.facingLeft, gp.bodyLean, gp.leftPodLaserLocal.x, gp.leftPodLaserLocal.y),
+      toWorldPoint(x, y - gp.stepBounce, gp.facingLeft, gp.bodyLean, gp.rightPodLaserLocal.x, gp.rightPodLaserLocal.y),
+    ];
   }
   if (charId !== 'titan' && charId !== 'injured_titan') {
     return getHeroHandWorldPositions(charId, x, y, radius, opts);
@@ -4572,6 +4606,557 @@ function drawUpgradeScientistHeroSprite(
   }
 }
 
+function getGt5PoseParams(radius: number, opts: SpriteRenderOptions) {
+  const angle = opts.angle ?? 0;
+  const time = opts.time ?? 0;
+  const walkPhase = opts.walkPhase ?? 0;
+  const isMoving = opts.isMoving ?? false;
+  const attackSwing = opts.attackSwing ?? 0;
+  const attackKind = opts.attackKind ?? 'none';
+  const castAnim = opts.castAnim ?? 0;
+  const battleMode = Boolean(opts.gt5BattleMode);
+  const laserActive = Boolean(opts.gt5LaserActive);
+  const shieldRushActive = Boolean(opts.gt5ShieldRushActive);
+  const slamPhase = opts.gt5SlamPhase ?? 0;
+  const scaleMult = opts.scaleMultiplier ?? 1;
+  const effRadius = radius * scaleMult;
+
+  const refW = battleMode ? 102 : 90;
+  const refH = 115;
+  const offX = battleMode ? 6 : 0;
+  const midX = 44.5 + offX;
+  const targetH = effRadius * 2.52;
+  const sc = targetH / refH;
+  const s = effRadius / 50;
+  const ox = -midX * sc;
+  const oy = -targetH * 0.5;
+
+  const facingLeft = Math.cos(angle) < 0;
+  const idleBreathe = Math.sin(time * 2.7) * 1.3 * s;
+  const idleBob = Math.sin(time * 2.2) * 1.5 * s;
+  const lobbyPulse = opts.lobbyAnim ? Math.sin(time * 1.7) * 0.06 : 0;
+  const stepBounce = isMoving ? Math.abs(Math.sin(walkPhase)) * 5.2 * s : -idleBob;
+
+  const punchActive = attackKind === 'gt5_punch' && attackSwing > 0;
+  const swordActive = attackKind === 'gt5_sword' && attackSwing > 0;
+  const coreCast = attackKind === 'gt5_core_shot' && castAnim > 0;
+  const headBlasterCast = attackKind === 'gt5_head_blasters' && castAnim > 0;
+
+  let bodyLean = isMoving ? 0.08 : 0.015 * Math.sin(time * 1.6);
+  if (shieldRushActive) {
+    bodyLean = 0.22;
+  } else if (slamPhase > 0) {
+    bodyLean = slamPhase < 0.45 ? -0.14 : 0.26;
+  } else if (punchActive || swordActive) {
+    const p = 1 - attackSwing;
+    bodyLean = p < 0.25 ? -0.1 : 0.22 * Math.sin(((p - 0.25) / 0.75) * Math.PI);
+  } else if (laserActive) {
+    bodyLean = 0.05;
+  }
+
+  const cosA = Math.cos(angle);
+  const sinA = Math.sin(angle);
+  const localAim = Math.atan2(sinA, facingLeft ? -cosA : cosA);
+  const clampedAim = Math.max(-0.95, Math.min(0.95, localAim));
+  const aimArmRot = clampedAim - Math.PI / 2 - bodyLean;
+
+  let leftShoulderRot = 0.04 + Math.sin(time * 2.0) * 0.03 + lobbyPulse;
+  let rightShoulderRot = -0.04 - Math.sin(time * 2.0) * 0.03 - lobbyPulse;
+  let leftElbowBend = -0.06;
+  let rightElbowBend = 0.06;
+  let leftThrustX = 0;
+  let leftThrustY = 0;
+  let rightThrustX = 0;
+  let rightThrustY = 0;
+
+  if (shieldRushActive) {
+    leftShoulderRot = aimArmRot * 0.72 + 0.15;
+    rightShoulderRot = aimArmRot * 0.85;
+    leftElbowBend = -0.55;
+    rightElbowBend = -0.45;
+    rightThrustX = Math.cos(clampedAim - bodyLean) * 14 * sc;
+    rightThrustY = Math.sin(clampedAim - bodyLean) * 14 * sc;
+  } else if (slamPhase > 0) {
+    if (slamPhase < 0.45) {
+      const u = slamPhase / 0.45;
+      leftShoulderRot = -1.85 * u;
+      rightShoulderRot = -1.85 * u;
+      leftElbowBend = -0.35 * u;
+      rightElbowBend = -0.35 * u;
+    } else {
+      const u = (slamPhase - 0.45) / 0.55;
+      leftShoulderRot = -1.85 + 2.35 * Math.min(1, u * 1.8);
+      rightShoulderRot = -1.85 + 2.35 * Math.min(1, u * 1.8);
+      leftElbowBend = 0.22;
+      rightElbowBend = 0.22;
+      leftThrustX = 12 * sc;
+      rightThrustX = 12 * sc;
+    }
+  } else if (punchActive) {
+    const p = 1 - attackSwing;
+    if (p < 0.24) {
+      const u = p / 0.24;
+      rightShoulderRot = 0.95 * u;
+      rightElbowBend = 0.85 * u;
+      leftShoulderRot = -0.38 * u;
+    } else {
+      const u = (p - 0.24) / 0.76;
+      const thrust = 24 * sc * Math.sin(u * Math.PI);
+      rightShoulderRot = aimArmRot;
+      rightElbowBend = 0.12 * (1 - Math.sin(u * Math.PI));
+      rightThrustX = Math.cos(clampedAim - bodyLean) * thrust;
+      rightThrustY = Math.sin(clampedAim - bodyLean) * thrust;
+      leftShoulderRot = 0.42 * (1 - u);
+    }
+  } else if (swordActive) {
+    const p = 1 - attackSwing;
+    if (p < 0.25) {
+      const u = p / 0.25;
+      rightShoulderRot = -1.75 * u;
+      rightElbowBend = -0.45 * u;
+      leftShoulderRot = 0.5 * u;
+    } else {
+      const u = (p - 0.25) / 0.75;
+      rightShoulderRot = -1.75 + 2.55 * u;
+      rightElbowBend = -0.25 + 0.45 * u;
+      rightThrustX = Math.cos(clampedAim - bodyLean) * 16 * sc * Math.sin(u * Math.PI);
+      rightThrustY = Math.sin(clampedAim - bodyLean) * 16 * sc * Math.sin(u * Math.PI);
+      leftShoulderRot = 0.5 * (1 - u);
+    }
+  } else if (laserActive) {
+    if (battleMode) {
+      leftShoulderRot = 0.24;
+      rightShoulderRot = -0.24;
+      leftElbowBend = -0.32;
+      rightElbowBend = 0.32;
+    } else {
+      leftShoulderRot = aimArmRot * 0.82;
+      rightShoulderRot = aimArmRot * 0.82;
+      leftElbowBend = -0.18;
+      rightElbowBend = -0.18;
+    }
+  } else if (coreCast) {
+    const u = Math.sin(castAnim * Math.PI);
+    leftShoulderRot = 0.55 * u;
+    rightShoulderRot = -0.55 * u;
+    leftElbowBend = -0.45 * u;
+    rightElbowBend = 0.45 * u;
+  } else if (isMoving) {
+    leftShoulderRot = Math.sin(walkPhase) * 0.42;
+    rightShoulderRot = -Math.sin(walkPhase) * 0.42;
+    leftElbowBend = -0.15 - Math.max(0, Math.cos(walkPhase)) * 0.3;
+    rightElbowBend = -0.15 - Math.max(0, -Math.cos(walkPhase)) * 0.3;
+  }
+
+  const rotOffset = (dx: number, dy: number, rot: number) => {
+    const c = Math.cos(rot);
+    const sn = Math.sin(rot);
+    return { x: dx * c - dy * sn, y: dx * sn + dy * c };
+  };
+
+  const leftShoulderPivot = { x: ox + (22 + offX) * sc, y: oy + 38 * sc + idleBreathe * 0.35 };
+  const rightShoulderPivot = { x: ox + (67 + offX) * sc, y: oy + 38 * sc + idleBreathe * 0.35 };
+
+  const leftElbowRel = rotOffset(((12 + offX) - (22 + offX)) * sc, (60 - 38) * sc, leftShoulderRot);
+  const rightElbowRel = rotOffset(((77 + offX) - (67 + offX)) * sc, (60 - 38) * sc, rightShoulderRot);
+
+  const handOffsetY = battleMode ? 104 - 60 : 91 - 60;
+  const lHandRel = rotOffset(0, handOffsetY * sc, leftShoulderRot + leftElbowBend);
+  const rHandRel = rotOffset(0, handOffsetY * sc, rightShoulderRot + rightElbowBend);
+
+  const leftHandLocal = {
+    x: leftShoulderPivot.x + leftThrustX + leftElbowRel.x + lHandRel.x,
+    y: leftShoulderPivot.y + leftThrustY + leftElbowRel.y + lHandRel.y,
+  };
+  const rightHandLocal = {
+    x: rightShoulderPivot.x + rightThrustX + rightElbowRel.x + rHandRel.x,
+    y: rightShoulderPivot.y + rightThrustY + rightElbowRel.y + rHandRel.y,
+  };
+
+  // Shoulder laser pods (left center 18+offX, 24; right center 72+offX, 24)
+  const leftPodPivot = { x: ox + (25 + offX) * sc, y: oy + 30 * sc + idleBreathe * 0.4 };
+  const rightPodPivot = { x: ox + (64 + offX) * sc, y: oy + 30 * sc + idleBreathe * 0.4 };
+  const podSway = laserActive ? clampedAim * 0.16 + Math.sin(time * 26) * 0.035 : Math.sin(time * 2.1) * 0.025;
+  const leftPodRot = podSway;
+  const rightPodRot = laserActive ? clampedAim * 0.16 - Math.sin(time * 26) * 0.035 : -Math.sin(time * 2.1) * 0.025;
+
+  const lPodCoreOff = rotOffset(((18 + offX) - (25 + offX)) * sc, (24 - 30) * sc, leftPodRot);
+  const rPodCoreOff = rotOffset(((72 + offX) - (64 + offX)) * sc, (24 - 30) * sc, rightPodRot);
+  const leftPodLaserLocal = { x: leftPodPivot.x + lPodCoreOff.x, y: leftPodPivot.y + lPodCoreOff.y };
+  const rightPodLaserLocal = { x: rightPodPivot.x + rPodCoreOff.x, y: rightPodPivot.y + rPodCoreOff.y };
+
+  // Head pivot + head blaster cannons on top helmet ridge
+  const headPivot = { x: ox + midX * sc, y: oy + 27 * sc + idleBreathe * 0.5 };
+  const headTilt = clampedAim * 0.1 + (headBlasterCast ? -0.06 * Math.sin(castAnim * Math.PI) : 0);
+  const lHeadCannonOff = rotOffset(-9 * sc, -21 * sc, headTilt);
+  const rHeadCannonOff = rotOffset(9 * sc, -21 * sc, headTilt);
+  const leftHeadCannonLocal = { x: headPivot.x + lHeadCannonOff.x, y: headPivot.y + lHeadCannonOff.y };
+  const rightHeadCannonLocal = { x: headPivot.x + rHeadCannonOff.x, y: headPivot.y + rHeadCannonOff.y };
+
+  const coreLocal = { x: ox + midX * sc, y: oy + 42 * sc + idleBreathe * 0.4 };
+
+  return {
+    s,
+    sc,
+    refW,
+    refH,
+    offX,
+    midX,
+    ox,
+    oy,
+    effRadius,
+    idleBreathe,
+    facingLeft,
+    stepBounce,
+    bodyLean,
+    clampedAim,
+    battleMode,
+    laserActive,
+    shieldRushActive,
+    slamPhase,
+    leftShoulderRot,
+    rightShoulderRot,
+    leftElbowBend,
+    rightElbowBend,
+    leftThrustX,
+    leftThrustY,
+    rightThrustX,
+    rightThrustY,
+    leftShoulderPivot,
+    rightShoulderPivot,
+    leftHandLocal,
+    rightHandLocal,
+    leftPodPivot,
+    rightPodPivot,
+    leftPodRot,
+    rightPodRot,
+    leftPodLaserLocal,
+    rightPodLaserLocal,
+    headPivot,
+    headTilt,
+    leftHeadCannonLocal,
+    rightHeadCannonLocal,
+    coreLocal,
+  };
+}
+
+export function getGt5LaserOrigins(
+  x: number,
+  y: number,
+  radius: number,
+  opts: SpriteRenderOptions
+): [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }, { x: number; y: number }] {
+  const gp = getGt5PoseParams(radius, opts);
+  return [
+    toWorldPoint(x, y - gp.stepBounce, gp.facingLeft, gp.bodyLean, gp.leftHandLocal.x, gp.leftHandLocal.y),
+    toWorldPoint(x, y - gp.stepBounce, gp.facingLeft, gp.bodyLean, gp.rightHandLocal.x, gp.rightHandLocal.y),
+    toWorldPoint(x, y - gp.stepBounce, gp.facingLeft, gp.bodyLean, gp.leftPodLaserLocal.x, gp.leftPodLaserLocal.y),
+    toWorldPoint(x, y - gp.stepBounce, gp.facingLeft, gp.bodyLean, gp.rightPodLaserLocal.x, gp.rightPodLaserLocal.y),
+  ];
+}
+
+export function getGt5HeadBlasterOrigins(
+  x: number,
+  y: number,
+  radius: number,
+  opts: SpriteRenderOptions
+): [{ x: number; y: number }, { x: number; y: number }] {
+  const gp = getGt5PoseParams(radius, opts);
+  return [
+    toWorldPoint(x, y - gp.stepBounce, gp.facingLeft, gp.bodyLean, gp.leftHeadCannonLocal.x, gp.leftHeadCannonLocal.y),
+    toWorldPoint(x, y - gp.stepBounce, gp.facingLeft, gp.bodyLean, gp.rightHeadCannonLocal.x, gp.rightHeadCannonLocal.y),
+  ];
+}
+
+export function drawGt5DetachedArmSprite(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  side: 'left' | 'right',
+  angle: number,
+  hpRatio: number,
+  time: number,
+  firing: boolean,
+  hitFlash = 0
+) {
+  const loaded = getLoadedSprite('gt5');
+  const scale = (radius * 2.52) / 115;
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Hover glow thruster
+  const hoverPulse = 0.78 + Math.sin(time * 22) * 0.22;
+  drawFastGlow(ctx, 0, 0, radius * 1.15 * hoverPulse, firing ? '#fde047' : '#f59e0b', firing ? 0.55 : 0.28);
+
+  ctx.save();
+  ctx.rotate(angle - Math.PI / 2);
+  if (loaded) {
+    ctx.imageSmoothingEnabled = false;
+    const sw = loaded.width;
+    const sh = loaded.height;
+    const sxScale = sw / 90;
+    const syScale = sh / 115;
+    const rx = side === 'left' ? 0 : 62;
+    const ry = 31;
+    const rw = 27;
+    const rh = 68;
+    const cx = Math.max(0, Math.round(rx * sxScale));
+    const cy = Math.max(0, Math.round(ry * syScale));
+    const cw = Math.max(1, Math.min(sw - cx, Math.round(rw * sxScale)));
+    const ch = Math.max(1, Math.min(sh - cy, Math.round(rh * syScale)));
+    const src = hitFlash > 0 ? loaded.flashCanvas : loaded.canvas;
+    ctx.drawImage(src, cx, cy, cw, ch, -(rw * 0.5) * scale, -(rh * 0.44) * scale, rw * scale, rh * scale);
+  } else {
+    ctx.fillStyle = hitFlash > 0 ? '#ffffff' : '#475569';
+    ctx.fillRect(-10, -24, 20, 48);
+    ctx.fillStyle = '#f97316';
+    ctx.fillRect(-8, 12, 16, 12);
+  }
+  if (firing) {
+    drawStarFlare(ctx, 0, 26 * scale, radius * 0.72, '#fef08a', 0.92);
+  }
+  ctx.restore();
+
+  // Mini overhead HP bar for flying arm drone
+  const bw = 48;
+  const bh = 5;
+  const barY = -radius - 14;
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
+  ctx.fillRect(-bw / 2 - 1.5, barY - 1.5, bw + 3, bh + 3);
+  ctx.fillStyle = hpRatio > 0.45 ? '#f59e0b' : '#ef4444';
+  ctx.fillRect(-bw / 2, barY, bw * Math.max(0, Math.min(1, hpRatio)), bh);
+  ctx.restore();
+}
+
+function drawGt5HeroSprite(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  opts: SpriteRenderOptions
+) {
+  const {
+    time,
+    walkPhase = 0,
+    isMoving = false,
+    hitFlash = 0,
+    shieldRatio = 0,
+    alphaOverride = 1,
+    hideShadow = false,
+    articulatedKnees = false,
+  } = opts;
+  const gp = getGt5PoseParams(radius, opts);
+  const { s, sc, refW, refH, offX, midX, ox, oy, idleBreathe, effRadius, battleMode } = gp;
+  const loaded = battleMode ? (getLoadedSprite('gt5_combat') || getLoadedSprite('gt5')) : getLoadedSprite('gt5');
+
+  const invisAlpha = opts.gt5Invisible ? alphaOverride * 0.24 : alphaOverride;
+  if (invisAlpha <= 0.01) return;
+
+  ctx.save();
+  ctx.globalAlpha = invisAlpha;
+
+  // Ground shadow
+  if (invisAlpha > 0.65 && !hideShadow) {
+    const shadowScale = 1 - gp.stepBounce * 0.014;
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.56)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + effRadius * 1.12, effRadius * 0.94 * shadowScale, effRadius * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.translate(x, y - gp.stepBounce);
+  if (gp.facingLeft) ctx.scale(-1, 1);
+  ctx.rotate(gp.bodyLean);
+
+  if (loaded) {
+    ctx.imageSmoothingEnabled = false;
+    const sw = loaded.width;
+    const sh = loaded.height;
+    const scaleX = sw / refW;
+    const scaleY = sh / refH;
+
+    const blit = (
+      src: HTMLCanvasElement,
+      rx: number,
+      ry: number,
+      rw: number,
+      rh: number,
+      dx: number,
+      dy: number,
+      dw: number,
+      dh: number
+    ) => {
+      const sx = Math.max(0, Math.min(sw - 1, Math.round(rx * scaleX)));
+      const sy = Math.max(0, Math.min(sh - 1, Math.round(ry * scaleY)));
+      const cw = Math.max(1, Math.min(sw - sx, Math.round(rw * scaleX)));
+      const ch = Math.max(1, Math.min(sh - sy, Math.round(rh * scaleY)));
+      ctx.drawImage(src, sx, sy, cw, ch, dx, dy, dw, dh);
+    };
+
+    const drawLeg = (src: HTMLCanvasElement, isRight: boolean, hipAngle: number, kneeBend: number) => {
+      const rx = (isRight ? 45 : 26) + offX;
+      const rw = isRight ? 18 : 19;
+      const hipPx = ox + (rx + rw * 0.5) * sc;
+      const hipPy = oy + 78 * sc;
+      ctx.save();
+      ctx.translate(hipPx, hipPy);
+      ctx.rotate(hipAngle);
+      if (articulatedKnees && Math.abs(kneeBend) > 0.02) {
+        const thighH = 18;
+        const shinH = 37 - thighH;
+        blit(src, rx, 78, rw, thighH + 1, -(rw * 0.5) * sc, 0, rw * sc, (thighH + 1) * sc);
+        ctx.translate(0, thighH * sc);
+        ctx.rotate(kneeBend);
+        blit(src, rx, 78 + thighH, rw, shinH, -(rw * 0.5) * sc, 0, rw * sc, shinH * sc);
+      } else {
+        blit(src, rx, 78, rw, 37, -(rw * 0.5) * sc, 0, rw * sc, 37 * sc);
+      }
+      ctx.restore();
+    };
+
+    const drawArticulatedArm = (src: HTMLCanvasElement, isRight: boolean) => {
+      if ((isRight && opts.gt5HideRightArm) || (!isRight && opts.gt5HideLeftArm)) return;
+      const pivot = isRight ? gp.rightShoulderPivot : gp.leftShoulderPivot;
+      const thrustX = isRight ? gp.rightThrustX : gp.leftThrustX;
+      const thrustY = isRight ? gp.rightThrustY : gp.leftThrustY;
+      const shoulderRot = isRight ? gp.rightShoulderRot : gp.leftShoulderRot;
+      const elbowBend = isRight ? gp.rightElbowBend : gp.leftElbowBend;
+      const sxPivot = (isRight ? 67 : 22) + offX;
+      const exPivot = (isRight ? 77 : 12) + offX;
+      const rx = isRight ? 62 + offX : 0;
+      const rw = isRight ? (battleMode ? 40 : 28) : (battleMode ? 33 : 27);
+      const foreH = battleMode ? 55 : 39;
+
+      ctx.save();
+      ctx.translate(pivot.x + thrustX, pivot.y + thrustY);
+      ctx.rotate(shoulderRot);
+      // Upper arm (y=31..61)
+      blit(src, rx, 31, rw, 30, (rx - sxPivot) * sc, (31 - 38) * sc, rw * sc, 30 * sc);
+      // Elbow articulation (y=60..115)
+      ctx.translate((exPivot - sxPivot) * sc, (60 - 38) * sc);
+      ctx.rotate(elbowBend);
+      blit(src, rx, 60, rw, foreH, (rx - exPivot) * sc, 0, rw * sc, foreH * sc);
+      ctx.restore();
+    };
+
+    const legSwing = isMoving ? Math.sin(walkPhase) * 0.44 : 0;
+    const leftKnee = isMoving ? Math.max(0, -Math.cos(walkPhase)) * 0.44 : 0;
+    const rightKnee = isMoving ? Math.max(0, Math.cos(walkPhase)) * 0.44 : 0;
+    const breatheScaleY = 1 + Math.sin(time * 2.7) * 0.018;
+
+    const renderRig = (src: HTMLCanvasElement) => {
+      // 1. Back (left) arm
+      drawArticulatedArm(src, false);
+
+      // 2. Legs
+      drawLeg(src, false, -legSwing, leftKnee);
+      drawLeg(src, true, legSwing, rightKnee);
+
+      // 3. Center torso (x=27+offX..63+offX, y=31..79)
+      ctx.save();
+      ctx.translate(ox + midX * sc, oy + 78 * sc);
+      ctx.scale(1, breatheScaleY);
+      blit(src, 27 + offX, 31, 36, 48, (27 + offX - midX) * sc, (31 - 78) * sc, 36 * sc, 48 * sc);
+      ctx.restore();
+
+      // 4. Shoulder Laser Pods (left x=9+offX..28+offX, right x=62+offX..81+offX, y=15..34)
+      ctx.save();
+      ctx.translate(gp.leftPodPivot.x, gp.leftPodPivot.y);
+      ctx.rotate(gp.leftPodRot);
+      blit(src, 9 + offX, 15, 19, 19, (9 + offX - (25 + offX)) * sc, (15 - 30) * sc, 19 * sc, 19 * sc);
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(gp.rightPodPivot.x, gp.rightPodPivot.y);
+      ctx.rotate(gp.rightPodRot);
+      blit(src, 62 + offX, 15, 19, 19, (62 + offX - (64 + offX)) * sc, (15 - 30) * sc, 19 * sc, 19 * sc);
+      ctx.restore();
+
+      // 5. Head + Visor + Head Blaster Cannons
+      ctx.save();
+      ctx.translate(gp.headPivot.x, gp.headPivot.y);
+      ctx.rotate(gp.headTilt);
+      blit(src, 30 + offX, 0, 28, 30, (30 + offX - midX) * sc, (0 - 27) * sc, 28 * sc, 30 * sc);
+      ctx.restore();
+
+      // 6. Front (right) arm
+      drawArticulatedArm(src, true);
+    };
+
+    renderRig(loaded.canvas);
+
+    if (hitFlash > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = invisAlpha * Math.min(0.85, hitFlash * 0.85);
+      renderRig(loaded.flashCanvas);
+      ctx.restore();
+    }
+
+    // Chest reactor glow & laser emitter flares
+    const corePulse = 0.8 + Math.sin(time * 9) * 0.2;
+    drawFastGlow(ctx, gp.coreLocal.x, gp.coreLocal.y, 20 * s * corePulse, '#facc15', opts.gt5LaserActive ? 0.85 : 0.42);
+    if (gp.laserActive) {
+      const lPulse = 0.88 + Math.sin(time * 30) * 0.12;
+      drawFastGlow(ctx, gp.leftPodLaserLocal.x, gp.leftPodLaserLocal.y, 20 * s * lPulse, '#facc15', 0.92);
+      drawFastGlow(ctx, gp.rightPodLaserLocal.x, gp.rightPodLaserLocal.y, 20 * s * lPulse, '#facc15', 0.92);
+      drawStarFlare(ctx, gp.leftPodLaserLocal.x, gp.leftPodLaserLocal.y, 14 * s * lPulse, '#fef9c3', 0.9);
+      drawStarFlare(ctx, gp.rightPodLaserLocal.x, gp.rightPodLaserLocal.y, 14 * s * lPulse, '#fef9c3', 0.9);
+      if (!battleMode) {
+        if (!opts.gt5HideLeftArm) {
+          drawFastGlow(ctx, gp.leftHandLocal.x, gp.leftHandLocal.y, 20 * s * lPulse, '#facc15', 0.9);
+          drawStarFlare(ctx, gp.leftHandLocal.x, gp.leftHandLocal.y, 13 * s * lPulse, '#fef9c3', 0.9);
+        }
+        if (!opts.gt5HideRightArm) {
+          drawFastGlow(ctx, gp.rightHandLocal.x, gp.rightHandLocal.y, 20 * s * lPulse, '#facc15', 0.9);
+          drawStarFlare(ctx, gp.rightHandLocal.x, gp.rightHandLocal.y, 13 * s * lPulse, '#fef9c3', 0.9);
+        }
+      }
+    }
+
+    // Battle mode orange blade energy aura during sword slash or slam
+    if (battleMode && !opts.gt5HideRightArm && ((opts.attackKind === 'gt5_sword' && (opts.attackSwing ?? 0) > 0) || gp.slamPhase > 0)) {
+      drawFastGlow(ctx, gp.rightHandLocal.x, gp.rightHandLocal.y, 24 * s, '#fb923c', 0.78);
+    }
+
+    // Forward Golden Energy Barrier during Щит раш
+    if (gp.shieldRushActive) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = '#fde047';
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+      ctx.lineWidth = 6 * s;
+      ctx.beginPath();
+      ctx.arc(14 * s, 0, effRadius * 1.18, -1.05, 1.05);
+      ctx.stroke();
+      ctx.lineTo(14 * s, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  } else {
+    ctx.fillStyle = hitFlash > 0 ? '#ffffff' : '#cbd5e1';
+    ctx.fillRect(-effRadius * 0.45, -effRadius * 0.48, effRadius * 0.9, effRadius * 0.98);
+    ctx.fillStyle = '#f97316';
+    ctx.fillRect(-effRadius * 0.25, -effRadius * 0.85, effRadius * 0.5, effRadius * 0.24);
+  }
+
+  ctx.restore();
+
+  if (shieldRatio > 0.01 && invisAlpha > 0.5) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(250, 204, 21, ${0.52 + shieldRatio * 0.42})`;
+    ctx.fillStyle = `rgba(245, 158, 11, ${0.1 + shieldRatio * 0.14})`;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(x, y - 4 * s, effRadius * 1.38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 export function drawHeroSprite(
   ctx: CanvasRenderingContext2D,
   charId: CharacterId,
@@ -4586,6 +5171,10 @@ export function drawHeroSprite(
   }
   if (charId === 'upgrade_scientist') {
     drawUpgradeScientistHeroSprite(ctx, x, y, radius, opts);
+    return;
+  }
+  if (charId === 'gt5') {
+    drawGt5HeroSprite(ctx, x, y, radius, opts);
     return;
   }
   const {
@@ -5097,6 +5686,9 @@ export function drawEnemySprite(
     alphaOverride = 1,
     detainerHeldOrbs = [],
     detainerLaserActive = false,
+    detainerArmless = false,
+    detainerSelfHitSpark = false,
+    detainerRedEyeLaserActive = false,
     lobbyAnim = false,
   } = opts;
 
@@ -5818,11 +6410,12 @@ export function drawEnemySprite(
     const juggleStep = (time * 3.4) % 3;
     const jugglePhase = (juggleStep / 3) * Math.PI * 2;
 
-    // 3. Left Arm + Claw (0 .. torsoLeftX+1, neckY .. 0.85*sh)
+    // 3. Left Arm + Claw (0 .. torsoLeftX+1, neckY .. 0.85*sh) — skipped once armless
     const armH = Math.min(sh - neckY, Math.round(sh * 0.54));
     const shoulderY = oy + (neckY + sh * 0.05) * scale;
-    const leftArmAngle =
-      attackSwing > 0
+    const leftArmAngle = detainerSelfHitSpark
+      ? 0.92 + Math.sin(time * 28) * 0.55
+      : attackSwing > 0
         ? 0.45 * swingWave
         : detainerLaserActive
           ? -1.05
@@ -5831,24 +6424,25 @@ export function drawEnemySprite(
             : isMoving
               ? Math.sin(walkPhase) * 0.35
               : Math.sin(time * 3) * 0.05;
-    ctx.save();
-    ctx.translate(ox + torsoLeftX * scale, shoulderY);
-    ctx.rotate(leftArmAngle);
-    ctx.drawImage(
-      imgCanvas,
-      0,
-      neckY,
-      torsoLeftX + 1,
-      armH,
-      -torsoLeftX * scale,
-      -sh * 0.05 * scale,
-      (torsoLeftX + 1) * scale,
-      armH * scale
-    );
-    ctx.restore();
+    if (!detainerArmless) {
+      ctx.save();
+      ctx.translate(ox + torsoLeftX * scale, shoulderY);
+      ctx.rotate(leftArmAngle);
+      ctx.drawImage(
+        imgCanvas,
+        0,
+        neckY,
+        torsoLeftX + 1,
+        armH,
+        -torsoLeftX * scale,
+        -sh * 0.05 * scale,
+        (torsoLeftX + 1) * scale,
+        armH * scale
+      );
+      ctx.restore();
+    }
 
-    // 4. Torso + Head + Back Shoulder Claw + Right Arm
-    // Head + Torso (0..torsoRightX+1 for head, torsoLeftX..torsoRightX for torso)
+    // 4. Torso + Head
     const torsoW = torsoRightX - torsoLeftX + 2;
     const torsoH = waistY - neckY + 3;
     ctx.drawImage(
@@ -5864,36 +6458,44 @@ export function drawEnemySprite(
     );
 
     const headBob = Math.sin(time * 3.4) * 1.3;
-    const headTilt = lobbyJuggle > 0 ? Math.sin(jugglePhase) * 0.1 * lobbyJuggle : 0;
+    const headTilt = lobbyJuggle > 0
+      ? Math.sin(jugglePhase) * 0.1 * lobbyJuggle
+      : detainerSelfHitSpark
+        ? Math.sin(time * 34) * 0.16
+        : 0;
+    const headSrcX = detainerArmless ? Math.max(0, torsoLeftX - 6) : 0;
+    const headSrcW = torsoRightX + 1 - headSrcX;
     ctx.save();
     ctx.translate(0, oy + neckY * scale + headBob);
     ctx.rotate(headTilt);
     ctx.drawImage(
       imgCanvas,
+      headSrcX,
       0,
-      0,
-      torsoRightX + 1,
+      headSrcW,
       neckY + 2,
-      ox,
+      ox + headSrcX * scale,
       -(neckY + 2) * scale,
-      (torsoRightX + 1) * scale,
+      headSrcW * scale,
       (neckY + 2) * scale
     );
     ctx.restore();
 
-    // Right side (Back Claw + Right Arm) with punch thrust, laser aim, and juggle motion
+    // Right side (Back Claw + Right Arm) — skipped once armless
     const rightSpanW = sw - (torsoRightX - 1);
     const rightSideH = Math.min(sh, Math.round(sh * 0.86));
-    const rightThrust =
-      attackSwing > 0
+    const rightThrust = detainerSelfHitSpark
+      ? -12 + Math.cos(time * 28) * 6
+      : attackSwing > 0
         ? 18 * swingWave
         : detainerLaserActive
           ? 6
           : lobbyJuggle > 0
             ? Math.cos(jugglePhase) * 4 * lobbyJuggle
             : 0;
-    const rightPivotAngle =
-      attackSwing > 0
+    const rightPivotAngle = detainerSelfHitSpark
+      ? 0.72 + Math.cos(time * 28) * 0.5
+      : attackSwing > 0
         ? -0.38 * swingWave
         : detainerLaserActive
           ? -0.18
@@ -5902,100 +6504,151 @@ export function drawEnemySprite(
             : castAnim > 0
               ? -0.12 * castWave
               : 0;
-    ctx.save();
-    ctx.translate(ox + (torsoRightX - 1) * scale + rightThrust, oy + neckY * scale);
-    ctx.rotate(rightPivotAngle);
-    ctx.drawImage(
-      imgCanvas,
-      torsoRightX - 1,
-      0,
-      rightSpanW,
-      rightSideH,
-      0,
-      -neckY * scale,
-      rightSpanW * scale,
-      rightSideH * scale
-    );
-    ctx.restore();
+    if (!detainerArmless) {
+      ctx.save();
+      ctx.translate(ox + (torsoRightX - 1) * scale + rightThrust, oy + neckY * scale);
+      ctx.rotate(rightPivotAngle);
+      ctx.drawImage(
+        imgCanvas,
+        torsoRightX - 1,
+        0,
+        rightSpanW,
+        rightSideH,
+        0,
+        -neckY * scale,
+        rightSpanW * scale,
+        rightSideH * scale
+      );
+      ctx.restore();
+    }
 
-    // 5. Three Detainer Claw Positions (Left Hand = 0, Right Hand = 1, Back Claw = 2), matching exact yellow bars & tracking arm rotation
-    const leftPivotX = ox + torsoLeftX * scale;
-    const leftRelX = (sw * 0.106 - torsoLeftX) * scale;
-    const leftRelY = oy + sh * 0.733 * scale - shoulderY;
-    const cosL = Math.cos(leftArmAngle);
-    const sinL = Math.sin(leftArmAngle);
-    const leftClawX = leftPivotX + leftRelX * cosL - leftRelY * sinL;
-    const leftClawY = shoulderY + leftRelX * sinL + leftRelY * cosL;
-
-    const rightPivotX = ox + (torsoRightX - 1) * scale + rightThrust;
-    const rightPivotY = oy + neckY * scale;
-    const cosR = Math.cos(rightPivotAngle);
-    const sinR = Math.sin(rightPivotAngle);
-    const rHandRelX = (sw * 0.664 - (torsoRightX - 1)) * scale;
-    const rHandRelY = (sh * 0.732 - neckY) * scale;
-    const bClawRelX = (sw * 0.899 - (torsoRightX - 1)) * scale;
-    const bClawRelY = (sh * 0.220 - neckY) * scale;
-
-    const clawCoords: [number, number][] = [
-      [leftClawX, leftClawY],
-      [
-        rightPivotX + rHandRelX * cosR - rHandRelY * sinR,
-        rightPivotY + rHandRelX * sinR + rHandRelY * cosR,
-      ],
-      [
-        rightPivotX + bClawRelX * cosR - bClawRelY * sinR,
-        rightPivotY + bClawRelX * sinR + bClawRelY * cosR,
-      ],
-    ];
-
-    const clawPulse = detainerLaserActive ? 1.35 + Math.sin(time * 24) * 0.25 : 0.65 + Math.sin(time * 8) * 0.15 + castAnim * 0.45;
-    for (let s = 0; s < 3; s++) {
-      const [cx, cy] = clawCoords[s];
-      drawFastGlow(ctx, cx, cy, radius * 0.28 * clawPulse, '#fbbf24', alphaOverride * 0.75);
-      if (detainerLaserActive && s < 2) {
-        drawStarFlare(ctx, cx, cy, radius * 0.42, '#fde047', alphaOverride * 0.9);
+    if (detainerArmless) {
+      // Charred shoulder sockets + glowing red visor eyes
+      for (const sx of [ox + torsoLeftX * scale, ox + torsoRightX * scale]) {
+        ctx.save();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(sx, shoulderY + 4, radius * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+        drawFastGlow(ctx, sx, shoulderY + 4, radius * 0.22, '#ef4444', 0.42);
+        ctx.restore();
       }
-    }
+      const eyeY = oy + sh * 0.155 * scale + headBob;
+      const eyeL = ox + (centerX - sw * 0.045) * scale;
+      const eyeR = ox + (centerX + sw * 0.045) * scale;
+      const eyePulse = detainerRedEyeLaserActive ? 1.35 + Math.sin(time * 30) * 0.2 : 0.95 + Math.sin(time * 10) * 0.15;
+      for (const exPos of [eyeL, eyeR]) {
+        drawFastGlow(ctx, exPos, eyeY, radius * 0.22 * eyePulse, '#ef4444', 0.92);
+        ctx.save();
+        ctx.fillStyle = '#fecaca';
+        ctx.beginPath();
+        ctx.arc(exPos, eyeY, Math.max(2.2, radius * 0.065), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        if (detainerRedEyeLaserActive) {
+          drawStarFlare(ctx, exPos, eyeY, radius * 0.34, '#ef4444', 0.92);
+        }
+      }
+    } else {
+      // 5. Three Detainer Claw Positions (Left Hand = 0, Right Hand = 1, Back Claw = 2), matching exact yellow bars & tracking arm rotation
+      const leftPivotX = ox + torsoLeftX * scale;
+      const leftRelX = (sw * 0.106 - torsoLeftX) * scale;
+      const leftRelY = oy + sh * 0.733 * scale - shoulderY;
+      const cosL = Math.cos(leftArmAngle);
+      const sinL = Math.sin(leftArmAngle);
+      const leftClawX = leftPivotX + leftRelX * cosL - leftRelY * sinL;
+      const leftClawY = shoulderY + leftRelX * sinL + leftRelY * cosL;
 
-    // 6. Render Caught Player Orbs held inside his 3 claws!
-    for (const orb of detainerHeldOrbs) {
-      const [cx, cy] = clawCoords[orb.slot] ?? clawCoords[0];
-      const wobble = Math.sin(time * 16 + orb.slot * 2.1) * 2.5;
-      drawFastGlow(ctx, cx + wobble, cy, radius * 0.34, orb.color, alphaOverride * 0.85);
-      ctx.save();
-      ctx.fillStyle = orb.color;
-      ctx.beginPath();
-      ctx.arc(cx + wobble, cy, radius * 0.21, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = orb.coreColor;
-      ctx.beginPath();
-      ctx.arc(cx + wobble, cy, radius * 0.1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
+      const rightPivotX = ox + (torsoRightX - 1) * scale + rightThrust;
+      const rightPivotY = oy + neckY * scale;
+      const cosR = Math.cos(rightPivotAngle);
+      const sinR = Math.sin(rightPivotAngle);
+      const rHandRelX = (sw * 0.664 - (torsoRightX - 1)) * scale;
+      const rHandRelY = (sh * 0.732 - neckY) * scale;
+      const bClawRelX = (sw * 0.899 - (torsoRightX - 1)) * scale;
+      const bClawRelY = (sh * 0.220 - neckY) * scale;
 
-    // Lobby gag: Astro Deteiner juggles a bright YELLOW orb between his moving arms & back claw!
-    if (lobbyJuggle > 0.1) {
-      const seq = [0, 2, 1];
-      const idxA = seq[Math.floor(juggleStep) % 3];
-      const idxB = seq[(Math.floor(juggleStep) + 1) % 3];
-      const frac = juggleStep - Math.floor(juggleStep);
-      const smooth = frac * frac * (3 - 2 * frac);
-      const [ax, ay] = clawCoords[idxA];
-      const [bx, by] = clawCoords[idxB];
-      const jx = ax + (bx - ax) * smooth;
-      const jy = ay + (by - ay) * smooth - Math.sin(frac * Math.PI) * radius * 0.42;
-      drawFastGlow(ctx, jx, jy, radius * 0.38 * lobbyJuggle, '#facc15', alphaOverride * 0.9);
-      ctx.save();
-      ctx.fillStyle = '#facc15';
-      ctx.beginPath();
-      ctx.arc(jx, jy, radius * 0.2 * lobbyJuggle, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fef9c3';
-      ctx.beginPath();
-      ctx.arc(jx, jy, radius * 0.1 * lobbyJuggle, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      const clawCoords: [number, number][] = [
+        [leftClawX, leftClawY],
+        [
+          rightPivotX + rHandRelX * cosR - rHandRelY * sinR,
+          rightPivotY + rHandRelX * sinR + rHandRelY * cosR,
+        ],
+        [
+          rightPivotX + bClawRelX * cosR - bClawRelY * sinR,
+          rightPivotY + bClawRelX * sinR + bClawRelY * cosR,
+        ],
+      ];
+
+      const clawPulse = detainerLaserActive ? 1.35 + Math.sin(time * 24) * 0.25 : 0.65 + Math.sin(time * 8) * 0.15 + castAnim * 0.45;
+      for (let s = 0; s < 3; s++) {
+        const [cx, cy] = clawCoords[s];
+        drawFastGlow(ctx, cx, cy, radius * 0.28 * clawPulse, detainerSelfHitSpark ? '#c084fc' : '#fbbf24', alphaOverride * 0.75);
+        if (detainerLaserActive && s < 2) {
+          drawStarFlare(ctx, cx, cy, radius * 0.42, '#fde047', alphaOverride * 0.9);
+        }
+        if (detainerSelfHitSpark) {
+          drawStarFlare(ctx, cx, cy, radius * 0.44, s % 2 === 0 ? '#a855f7' : '#facc15', alphaOverride * 0.92);
+        }
+      }
+
+      if (detainerSelfHitSpark) {
+        // Purple & yellow crackling electric arcs across arms and face
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let b = 0; b < 4; b++) {
+          ctx.strokeStyle = b % 2 === 0 ? '#c084fc' : '#fde047';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          const a0 = time * 19 + b * 1.57;
+          ctx.moveTo(Math.cos(a0) * radius * 0.85, Math.sin(a0) * radius * 0.85);
+          ctx.lineTo((Math.random() - 0.5) * radius * 0.6, (Math.random() - 0.5) * radius * 0.6);
+          ctx.lineTo(-Math.cos(a0) * radius * 0.65, -Math.sin(a0) * radius * 0.65);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 6. Render Caught Player Orbs held inside his 3 claws!
+      for (const orb of detainerHeldOrbs) {
+        const [cx, cy] = clawCoords[orb.slot] ?? clawCoords[0];
+        const wobble = Math.sin(time * 16 + orb.slot * 2.1) * 2.5;
+        drawFastGlow(ctx, cx + wobble, cy, radius * 0.34, orb.color, alphaOverride * 0.85);
+        ctx.save();
+        ctx.fillStyle = orb.color;
+        ctx.beginPath();
+        ctx.arc(cx + wobble, cy, radius * 0.21, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = orb.coreColor;
+        ctx.beginPath();
+        ctx.arc(cx + wobble, cy, radius * 0.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Lobby gag: Astro Deteiner juggles a bright YELLOW orb between his moving arms & back claw!
+      if (lobbyJuggle > 0.1) {
+        const seq = [0, 2, 1];
+        const idxA = seq[Math.floor(juggleStep) % 3];
+        const idxB = seq[(Math.floor(juggleStep) + 1) % 3];
+        const frac = juggleStep - Math.floor(juggleStep);
+        const smooth = frac * frac * (3 - 2 * frac);
+        const [ax, ay] = clawCoords[idxA];
+        const [bx, by] = clawCoords[idxB];
+        const jx = ax + (bx - ax) * smooth;
+        const jy = ay + (by - ay) * smooth - Math.sin(frac * Math.PI) * radius * 0.42;
+        drawFastGlow(ctx, jx, jy, radius * 0.38 * lobbyJuggle, '#facc15', alphaOverride * 0.9);
+        ctx.save();
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(jx, jy, radius * 0.2 * lobbyJuggle, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fef9c3';
+        ctx.beginPath();
+        ctx.arc(jx, jy, radius * 0.1 * lobbyJuggle, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     ctx.restore();
@@ -7396,6 +8049,32 @@ export function getDetainerClawWorldPositions(
       rightPivotX + bClawRelX * cosR - bClawRelY * sinR,
       rightPivotY + bClawRelX * sinR + bClawRelY * cosR
     ),
+  ];
+}
+
+export function getDetainerEyeWorldPositions(
+  x: number,
+  y: number,
+  radius: number,
+  opts: SpriteRenderOptions
+): [{ x: number; y: number }, { x: number; y: number }] {
+  const { facingLeft, originX, originY, tilt } = computeEnemyBaseTransform('detainer', x, y, opts);
+  const loaded = getLoadedSprite('detainer');
+  if (!loaded) {
+    return [
+      toWorldPoint(originX, originY, facingLeft, tilt, -radius * 0.12, -radius * 0.8),
+      toWorldPoint(originX, originY, facingLeft, tilt, radius * 0.12, -radius * 0.8),
+    ];
+  }
+  const { width: sw, height: sh, bounds } = loaded;
+  const targetH = radius * 2.55;
+  const scale = targetH / sh;
+  const ox = -bounds.centerX * scale;
+  const oy = -targetH / 2;
+  const eyeY = oy + sh * 0.155 * scale;
+  return [
+    toWorldPoint(originX, originY, facingLeft, tilt, ox + (bounds.centerX - sw * 0.045) * scale, eyeY),
+    toWorldPoint(originX, originY, facingLeft, tilt, ox + (bounds.centerX + sw * 0.045) * scale, eyeY),
   ];
 }
 

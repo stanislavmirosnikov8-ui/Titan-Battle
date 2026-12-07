@@ -39,6 +39,10 @@ export interface CloudPlayerProfile {
   naDetainerAny?: number;
   naAstroufoAny?: number;
   newAllianceQuestUnlocked?: boolean;
+  gbGman4Any?: number;
+  gbSciByUsc?: number;
+  gbSkullByMafia?: number;
+  gBossQuestUnlocked?: boolean;
   playtimeSeconds?: number;
   claimedGrantIds?: string[];
   wins?: number;
@@ -47,6 +51,7 @@ export interface CloudPlayerProfile {
 
 export const CLOCKMAN_UNLOCK_PLAYTIME_SECONDS = 3600;
 export const NEW_ALLIANCE_SKIP_COST = 35000;
+export const G_BOSS_SKIP_COST = 50000;
 
 const VALID_CHARACTER_IDS = new Set([
   'videotaper',
@@ -62,11 +67,14 @@ const VALID_CHARACTER_IDS = new Set([
   'injured_speakerman',
   'mafia',
   'upgrade_scientist',
+  'gt5',
 ]);
+
+const DEFAULT_CLOUD_BACKEND = 'https://ais-dev-ql2sbaavh5d3brlpkda2f6-742002135758.europe-west2.run.app';
 
 const API_BASE = (
   (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_BASE) ||
-  ''
+  (typeof window !== 'undefined' && window.location.hostname.toLowerCase().endsWith('.github.io') ? DEFAULT_CLOUD_BACKEND : '')
 )
   .toString()
   .trim()
@@ -912,6 +920,68 @@ export function isUpgradeScientistUnlocked(userId: string, hasExecutionerOverrid
   );
 }
 
+export function getGbGman4AnyKey(userId: string): string {
+  return `titan_gb_gman4_any_${userId}`;
+}
+export function getGbSciByUscKey(userId: string): string {
+  return `titan_gb_sci_usc_${userId}`;
+}
+export function getGbSkullByMafiaKey(userId: string): string {
+  return `titan_gb_skull_mafia_${userId}`;
+}
+export function getGBossQuestStorageKey(userId: string): string {
+  return `titan_quest_gboss_${userId}`;
+}
+
+export function loadGbGman4Any(userId: string): number {
+  return loadIntKey(getGbGman4AnyKey(userId));
+}
+export function addGbGman4Any(userId: string, count: number = 1): number {
+  return addIntKey(getGbGman4AnyKey(userId), count);
+}
+export function loadGbSciByUsc(userId: string): number {
+  return loadIntKey(getGbSciByUscKey(userId));
+}
+export function addGbSciByUsc(userId: string, count: number = 1): number {
+  return addIntKey(getGbSciByUscKey(userId), count);
+}
+export function loadGbSkullByMafia(userId: string): number {
+  return loadIntKey(getGbSkullByMafiaKey(userId));
+}
+export function addGbSkullByMafia(userId: string, count: number = 1): number {
+  return addIntKey(getGbSkullByMafiaKey(userId), count);
+}
+
+export function isGBossQuestUnlocked(userId: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (localStorage.getItem(getGBossQuestStorageKey(userId)) === 'true') return true;
+    return (
+      loadGbGman4Any(userId) >= 35 &&
+      loadGbSciByUsc(userId) >= 15 &&
+      loadGbSkullByMafia(userId) >= 20
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function unlockGBossQuest(userId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(getGBossQuestStorageKey(userId), 'true');
+  } catch {}
+}
+
+export function isGt5EligibleForPurchase(userId: string, hasExecutionerOverride?: boolean): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    isMafiaAchievementUnlocked(userId, hasExecutionerOverride) &&
+    isNewAllianceQuestUnlocked(userId) &&
+    isGBossQuestUnlocked(userId)
+  );
+}
+
 export function getPlaytimeStorageKey(userId: string): string {
   return `titan_playtime_seconds_${userId}`;
 }
@@ -979,6 +1049,10 @@ export function buildLocalProfileSnapshot(userId: string): CloudPlayerProfile {
   if (mafiaAch && newAllianceQuestUnlocked) {
     unlockedChars.upgrade_scientist = true;
   }
+  const gbGman4Any = loadGbGman4Any(userId);
+  const gbSciByUsc = loadGbSciByUsc(userId);
+  const gbSkullByMafia = loadGbSkullByMafia(userId);
+  const gBossQuestUnlocked = isGBossQuestUnlocked(userId);
   return {
     coins: loadLocalCoins(userId),
     unlockedChars,
@@ -1005,6 +1079,10 @@ export function buildLocalProfileSnapshot(userId: string): CloudPlayerProfile {
     naDetainerAny,
     naAstroufoAny,
     newAllianceQuestUnlocked,
+    gbGman4Any,
+    gbSciByUsc,
+    gbSkullByMafia,
+    gBossQuestUnlocked,
     playtimeSeconds,
     claimedGrantIds: loadClaimedGrantIds(userId),
     wins: loadLocalWins(userId),
@@ -1156,6 +1234,30 @@ export function applyProfileLocally(userId: string, profile: CloudPlayerProfile)
   if (newAllianceDone) {
     unlockNewAllianceQuest(userId);
   }
+  if (typeof profile.gbGman4Any === 'number') {
+    try {
+      const next = Math.max(loadGbGman4Any(userId), Math.floor(profile.gbGman4Any));
+      localStorage.setItem(getGbGman4AnyKey(userId), String(next));
+    } catch {}
+  }
+  if (typeof profile.gbSciByUsc === 'number') {
+    try {
+      const next = Math.max(loadGbSciByUsc(userId), Math.floor(profile.gbSciByUsc));
+      localStorage.setItem(getGbSciByUscKey(userId), String(next));
+    } catch {}
+  }
+  if (typeof profile.gbSkullByMafia === 'number') {
+    try {
+      const next = Math.max(loadGbSkullByMafia(userId), Math.floor(profile.gbSkullByMafia));
+      localStorage.setItem(getGbSkullByMafiaKey(userId), String(next));
+    } catch {}
+  }
+  if (
+    profile.gBossQuestUnlocked ||
+    ((profile.gbGman4Any || 0) >= 35 && (profile.gbSciByUsc || 0) >= 15 && (profile.gbSkullByMafia || 0) >= 20)
+  ) {
+    unlockGBossQuest(userId);
+  }
   if (typeof profile.wins === 'number' && !isNaN(profile.wins) && profile.wins >= 0) {
     saveLocalWins(userId, Math.max(loadLocalWins(userId), Math.floor(profile.wins)));
   }
@@ -1237,6 +1339,16 @@ function sanitizeIncomingProfile(raw: any): CloudPlayerProfile | null {
       ? Math.min(1_000_000, Math.floor(raw.naAstroufoAny))
       : 0,
     newAllianceQuestUnlocked: Boolean(raw.newAllianceQuestUnlocked),
+    gbGman4Any: typeof raw.gbGman4Any === 'number' && isFinite(raw.gbGman4Any) && raw.gbGman4Any >= 0
+      ? Math.min(1_000_000, Math.floor(raw.gbGman4Any))
+      : 0,
+    gbSciByUsc: typeof raw.gbSciByUsc === 'number' && isFinite(raw.gbSciByUsc) && raw.gbSciByUsc >= 0
+      ? Math.min(1_000_000, Math.floor(raw.gbSciByUsc))
+      : 0,
+    gbSkullByMafia: typeof raw.gbSkullByMafia === 'number' && isFinite(raw.gbSkullByMafia) && raw.gbSkullByMafia >= 0
+      ? Math.min(1_000_000, Math.floor(raw.gbSkullByMafia))
+      : 0,
+    gBossQuestUnlocked: Boolean(raw.gBossQuestUnlocked),
     playtimeSeconds,
     claimedGrantIds: sanitizeGrantIds(raw.claimedGrantIds, 100),
     wins: typeof raw.wins === 'number' && isFinite(raw.wins) && raw.wins >= 0 ? Math.min(1_000_000, Math.floor(raw.wins)) : 0,
@@ -1267,6 +1379,9 @@ export function isMeaningfulProfile(profile: CloudPlayerProfile): boolean {
     (profile.naWatchmanAny || 0) > 0 ||
     (profile.naDetainerAny || 0) > 0 ||
     (profile.naAstroufoAny || 0) > 0 ||
+    (profile.gbGman4Any || 0) > 0 ||
+    (profile.gbSciByUsc || 0) > 0 ||
+    (profile.gbSkullByMafia || 0) > 0 ||
     profile.juggernautKilledByTvman ||
     profile.tvmanAchievementUnlocked ||
     profile.juggernautKilledByTitan ||
@@ -1274,6 +1389,7 @@ export function isMeaningfulProfile(profile: CloudPlayerProfile): boolean {
     Boolean(profile.speakermanAchievementUnlocked) ||
     Boolean(profile.mafiaAchievementUnlocked) ||
     Boolean(profile.newAllianceQuestUnlocked) ||
+    Boolean(profile.gBossQuestUnlocked) ||
     (profile.playtimeSeconds || 0) >= 60 ||
     (profile.claimedGrantIds?.length || 0) > 0 ||
     Boolean(profile.customNickname && profile.customNickname.trim())
@@ -1321,6 +1437,10 @@ export function getProfileFingerprint(
     Math.floor(Math.max(0, profile.naDetainerAny || 0)),
     Math.floor(Math.max(0, profile.naAstroufoAny || 0)),
     profile.newAllianceQuestUnlocked ? 1 : 0,
+    Math.floor(Math.max(0, profile.gbGman4Any || 0)),
+    Math.floor(Math.max(0, profile.gbSciByUsc || 0)),
+    Math.floor(Math.max(0, profile.gbSkullByMafia || 0)),
+    profile.gBossQuestUnlocked ? 1 : 0,
     pt,
     grants,
   ].join('|');
@@ -1378,6 +1498,10 @@ export async function saveProfileToTelegramCloud(profile: CloudPlayerProfile): P
       naDetainerAny: Math.max(0, Math.floor(profile.naDetainerAny || 0)),
       naAstroufoAny: Math.max(0, Math.floor(profile.naAstroufoAny || 0)),
       newAllianceQuestUnlocked: Boolean(profile.newAllianceQuestUnlocked),
+      gbGman4Any: Math.max(0, Math.floor(profile.gbGman4Any || 0)),
+      gbSciByUsc: Math.max(0, Math.floor(profile.gbSciByUsc || 0)),
+      gbSkullByMafia: Math.max(0, Math.floor(profile.gbSkullByMafia || 0)),
+      gBossQuestUnlocked: Boolean(profile.gBossQuestUnlocked),
       playtimeSeconds: Math.max(0, Math.floor(profile.playtimeSeconds || 0)),
       ...(compactGrants.length > 0 ? { claimedGrantIds: compactGrants } : {}),
       updatedAt: profile.updatedAt || Date.now(),
@@ -1470,6 +1594,10 @@ export async function saveAllCloudsNow(
           naDetainerAny: stamped.naDetainerAny || 0,
           naAstroufoAny: stamped.naAstroufoAny || 0,
           newAllianceQuestUnlocked: Boolean(stamped.newAllianceQuestUnlocked),
+          gbGman4Any: stamped.gbGman4Any || 0,
+          gbSciByUsc: stamped.gbSciByUsc || 0,
+          gbSkullByMafia: stamped.gbSkullByMafia || 0,
+          gBossQuestUnlocked: Boolean(stamped.gBossQuestUnlocked),
           playtimeSeconds: stamped.playtimeSeconds || 0,
           claimedGrantIds: stamped.claimedGrantIds || [],
         })
@@ -1615,6 +1743,13 @@ function mergeProfiles(
     unlockedChars.upgrade_scientist = true;
   }
 
+  const gbGman4Any = Math.max(...sources.map((s) => s.gbGman4Any || 0), 0);
+  const gbSciByUsc = Math.max(...sources.map((s) => s.gbSciByUsc || 0), 0);
+  const gbSkullByMafia = Math.max(...sources.map((s) => s.gbSkullByMafia || 0), 0);
+  const gBossQuestUnlocked =
+    sources.some((s) => s.gBossQuestUnlocked) ||
+    (gbGman4Any >= 35 && gbSciByUsc >= 15 && gbSkullByMafia >= 20);
+
   // Choose coins from the freshest source if timestamps exist, otherwise max
   let coins = 0;
   const stamped = sources.filter((s) => s.updatedAt > 0);
@@ -1674,6 +1809,10 @@ function mergeProfiles(
     naDetainerAny,
     naAstroufoAny,
     newAllianceQuestUnlocked,
+    gbGman4Any,
+    gbSciByUsc,
+    gbSkullByMafia,
+    gBossQuestUnlocked,
     playtimeSeconds,
     claimedGrantIds,
     updatedAt,
@@ -1933,6 +2072,10 @@ export async function syncFullProfile(
         naDetainerAny: firestoreRes.profile.naDetainerAny,
         naAstroufoAny: firestoreRes.profile.naAstroufoAny,
         newAllianceQuestUnlocked: firestoreRes.profile.newAllianceQuestUnlocked,
+        gbGman4Any: firestoreRes.profile.gbGman4Any,
+        gbSciByUsc: firestoreRes.profile.gbSciByUsc,
+        gbSkullByMafia: firestoreRes.profile.gbSkullByMafia,
+        gBossQuestUnlocked: firestoreRes.profile.gBossQuestUnlocked,
         playtimeSeconds: firestoreRes.profile.playtimeSeconds,
         claimedGrantIds: firestoreRes.profile.claimedGrantIds,
         updatedAt: firestoreRes.profile.updatedAt,
@@ -2083,7 +2226,11 @@ export async function syncFullProfile(
           (tgCloud.naWatchmanAny || 0) < (merged.naWatchmanAny || 0) ||
           (tgCloud.naDetainerAny || 0) < (merged.naDetainerAny || 0) ||
           (tgCloud.naAstroufoAny || 0) < (merged.naAstroufoAny || 0) ||
-          Boolean(tgCloud.newAllianceQuestUnlocked) !== Boolean(merged.newAllianceQuestUnlocked))));
+          Boolean(tgCloud.newAllianceQuestUnlocked) !== Boolean(merged.newAllianceQuestUnlocked) ||
+          (tgCloud.gbGman4Any || 0) < (merged.gbGman4Any || 0) ||
+          (tgCloud.gbSciByUsc || 0) < (merged.gbSciByUsc || 0) ||
+          (tgCloud.gbSkullByMafia || 0) < (merged.gbSkullByMafia || 0) ||
+          Boolean(tgCloud.gBossQuestUnlocked) !== Boolean(merged.gBossQuestUnlocked))));
 
   if (needTgPush) {
     saveProfileToTelegramCloud(merged).catch(() => {});
@@ -2117,7 +2264,11 @@ export async function syncFullProfile(
       (serverProfile.naWatchmanAny || 0) < (merged.naWatchmanAny || 0) ||
       (serverProfile.naDetainerAny || 0) < (merged.naDetainerAny || 0) ||
       (serverProfile.naAstroufoAny || 0) < (merged.naAstroufoAny || 0) ||
-      Boolean(serverProfile.newAllianceQuestUnlocked) !== Boolean(merged.newAllianceQuestUnlocked));
+      Boolean(serverProfile.newAllianceQuestUnlocked) !== Boolean(merged.newAllianceQuestUnlocked) ||
+      (serverProfile.gbGman4Any || 0) < (merged.gbGman4Any || 0) ||
+      (serverProfile.gbSciByUsc || 0) < (merged.gbSciByUsc || 0) ||
+      (serverProfile.gbSkullByMafia || 0) < (merged.gbSkullByMafia || 0) ||
+      Boolean(serverProfile.gBossQuestUnlocked) !== Boolean(merged.gBossQuestUnlocked));
 
   if (needServerPush) {
     fetch(apiUrl(`/api/profile/${encodeURIComponent(userId)}`), {
@@ -2166,6 +2317,10 @@ export async function syncFullProfile(
       naDetainerAny: merged.naDetainerAny || 0,
       naAstroufoAny: merged.naAstroufoAny || 0,
       newAllianceQuestUnlocked: Boolean(merged.newAllianceQuestUnlocked),
+      gbGman4Any: merged.gbGman4Any || 0,
+      gbSciByUsc: merged.gbSciByUsc || 0,
+      gbSkullByMafia: merged.gbSkullByMafia || 0,
+      gBossQuestUnlocked: Boolean(merged.gBossQuestUnlocked),
       playtimeSeconds: merged.playtimeSeconds || 0,
       claimedGrantIds: merged.claimedGrantIds || [],
     });
@@ -2212,6 +2367,10 @@ export function exportProgressCode(userId: string): string {
     n6: snapshot.naDetainerAny || 0,
     n7: snapshot.naAstroufoAny || 0,
     na: snapshot.newAllianceQuestUnlocked ? 1 : 0,
+    gb1: snapshot.gbGman4Any || 0,
+    gb2: snapshot.gbSciByUsc || 0,
+    gb3: snapshot.gbSkullByMafia || 0,
+    gb: snapshot.gBossQuestUnlocked ? 1 : 0,
     p: snapshot.playtimeSeconds || 0,
   };
   const json = JSON.stringify(payload);
@@ -2274,6 +2433,12 @@ export function parseProgressCode(rawCode: string): CloudPlayerProfile | null {
       unlockedChars.upgrade_scientist = true;
     }
 
+    const gbGman4Any = typeof data.gb1 === 'number' && data.gb1 >= 0 ? Math.floor(data.gb1) : 0;
+    const gbSciByUsc = typeof data.gb2 === 'number' && data.gb2 >= 0 ? Math.floor(data.gb2) : 0;
+    const gbSkullByMafia = typeof data.gb3 === 'number' && data.gb3 >= 0 ? Math.floor(data.gb3) : 0;
+    const gBossQuestUnlocked =
+      Boolean(data.gb) || (gbGman4Any >= 35 && gbSciByUsc >= 15 && gbSkullByMafia >= 20);
+
     return {
       coins: typeof data.c === 'number' && data.c >= 0 ? Math.floor(data.c) : 0,
       unlockedChars,
@@ -2300,6 +2465,10 @@ export function parseProgressCode(rawCode: string): CloudPlayerProfile | null {
       naDetainerAny,
       naAstroufoAny,
       newAllianceQuestUnlocked,
+      gbGman4Any,
+      gbSciByUsc,
+      gbSkullByMafia,
+      gBossQuestUnlocked,
       playtimeSeconds,
       updatedAt: Date.now(),
     };

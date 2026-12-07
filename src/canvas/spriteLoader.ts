@@ -49,8 +49,8 @@ const SPRITE_URLS: Partial<Record<SpriteKey, string>> = {
   executioner: './assets/aistudio/5226559700260824303_e6e96c16.jpg',
   mafia: './assets/aistudio/____________333_20261206164710_8ddee131.png',
   upgrade_scientist: './assets/aistudio/image_0180bbb6.png',
-  gt5: './assets/aistudio/image_e3682c85.png',
-  gt5_combat: './assets/aistudio/image_c9f5e993.png',
+  gt5: './assets/aistudio/____________330_20261206224349_ef046c8c.png',
+  gt5_combat: './assets/aistudio/____________330_20261206224514_4947605e.png',
   exec_coil: './assets/aistudio/5224577654458099744_e5c1bb63.jpg',
   exec_scythe_cross: './assets/aistudio/5224577654458099742_90cd27e2.jpg',
   exec_scythe_blade: './assets/aistudio/5226559700260824304_8e5a3402.jpg',
@@ -81,8 +81,6 @@ const BLACK_BG_KEYS = new Set<SpriteKey>([
   'astrojuggernaut',
   'executioner',
   'upgrade_scientist',
-  'gt5',
-  'gt5_combat',
   'exec_coil',
   'exec_scythe_cross',
   'exec_scythe_blade',
@@ -93,6 +91,8 @@ const BLACK_BG_KEYS = new Set<SpriteKey>([
   'watchman',
   'watchman_sword',
   'sandbox_dummy',
+  'gt5',
+  'gt5_combat',
 ]);
 
 // Sprites on solid black backgrounds with luminous red additive glow & JPEG ringing
@@ -307,7 +307,7 @@ function processImageToSprite(
     let tail = 0;
 
     const isProtectedUscSpeaker = (x: number, y: number) =>
-      (id === 'upgrade_scientist' || id === 'gt5' || id === 'gt5_combat') &&
+      id === 'upgrade_scientist' &&
       w === 128 &&
       h === 128 &&
       ((x >= 26 && x <= 46 && y >= 45 && y <= 70) || (x >= 86 && x <= 106 && y >= 45 && y <= 70));
@@ -325,8 +325,11 @@ function processImageToSprite(
       if (bgMode === 'black_glow') {
         return maxC <= 22;
       }
-      if (id === 'upgrade_scientist' || id === 'gt5' || id === 'gt5_combat') {
+      if (id === 'upgrade_scientist') {
         return maxC <= 22;
+      }
+      if (id === 'gt5' || id === 'gt5_combat') {
+        return maxC <= 12;
       }
       return maxC <= 18;
     };

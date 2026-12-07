@@ -168,6 +168,22 @@ const CHARACTER_ALIASES: Record<string, CharacterId> = {
   'скибиди учёный': 'upgrade_scientist',
   'ученый титан': 'upgrade_scientist',
   usc: 'upgrade_scientist',
+
+  gt5: 'gt5',
+  'g t 5': 'gt5',
+  'g t 5 0': 'gt5',
+  'g 5': 'gt5',
+  'g 5 0': 'gt5',
+  gman5: 'gt5',
+  'g man 5': 'gt5',
+  'g man 5 0': 'gt5',
+  'g toilet 5': 'gt5',
+  'g toilet 5 0': 'gt5',
+  'джимен 5': 'gt5',
+  'джимен 5 0': 'gt5',
+  'джи мен 5': 'gt5',
+  'дж 5': 'gt5',
+  'дж 5 0': 'gt5',
 };
 
 const ENEMY_ALIASES: Record<string, EnemyId> = {

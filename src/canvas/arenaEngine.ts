@@ -3,6 +3,8 @@ import {
   CHARACTERS,
   ENEMIES,
   EXECUTIONER_PUNCH_SKILL,
+  GT5_BATTLE_SKILLS,
+  GT5_NORMAL_SKILLS,
   TITAN_BATTLE_SKILLS,
   TITAN_NORMAL_SKILLS,
   TVMAN_CORE_ORB_SKILL,
@@ -23,6 +25,7 @@ import {
   drawClockShuriken,
   drawDoomFloatingScreen,
   drawEnemySprite,
+  drawGt5DetachedArmSprite,
   drawHammerProjectile,
   drawHeroSprite,
   drawSandboxDummySprite,
@@ -34,8 +37,11 @@ import {
   drawWatchmanSwordProjectile,
   getAstroUfoEmitterWorldPositions,
   getDetainerClawWorldPositions,
+  getDetainerEyeWorldPositions,
   getExecutionerCrossWorldPos,
   getGman4EmitterWorldPositions,
+  getGt5HeadBlasterOrigins,
+  getGt5LaserOrigins,
   getHeroCoreWorldPos,
   getHeroHandWorldPositions,
   getHeroHeadClawWorldPos,
@@ -105,6 +111,8 @@ interface Projectile {
   uscOrigSpeed?: number;
   uscHoldAngle?: number;
   uscHoldDist?: number;
+  gt5StunSec?: number;
+  gt5CoreDetainerEffect?: boolean;
 }
 
 interface CoopRemotePlayer {
@@ -165,6 +173,13 @@ interface CoopRemotePlayer {
   uscReflectActive: boolean;
   uscLaserActive: boolean;
   uscGrabActive: boolean;
+  gt5BattleMode: boolean;
+  gt5Invisible: boolean;
+  gt5HideLeftArm: boolean;
+  gt5HideRightArm: boolean;
+  gt5LaserActive: boolean;
+  gt5ShieldRushActive: boolean;
+  gt5SlamPhase: number;
 }
 
 interface ClockShuriken {
@@ -202,6 +217,25 @@ interface MafiaSummon {
   aimY: number;
 }
 
+interface Gt5ArmDrone {
+  id: number;
+  side: 'left' | 'right';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  hp: number;
+  maxHp: number;
+  radius: number;
+  angle: number;
+  hitFlash: number;
+  laserTick: number;
+  laserSfx: number;
+  firing: boolean;
+  aimX: number;
+  aimY: number;
+}
+
 interface ActiveBeam {
   fromPlayer: boolean;
   emitterIndex: number;
@@ -229,6 +263,7 @@ interface ActiveBeam {
   infinite?: boolean;
   tag?: string;
   hitSummonId?: number;
+  hitArmDroneId?: number;
 }
 
 interface TelegraphLine {
@@ -592,6 +627,50 @@ export class ArenaEngine {
   private mafiaSummons: MafiaSummon[] = [];
   private nextMafiaSummonId = 1;
   private activeBossSummonTarget: MafiaSummon | null = null;
+  private activeBossArmDroneTarget: Gt5ArmDrone | null = null;
+
+  // G-T 5.0 state & Astro Deteiner armless/stun state
+  private pGt5BattleMode = false;
+  private gt5NormalCooldowns: number[] = GT5_NORMAL_SKILLS.map(() => 0);
+  private gt5BattleCooldowns: number[] = GT5_BATTLE_SKILLS.map(() => 0);
+  private pGt5HeadBlasterBurstLeft = 0;
+  private pGt5HeadBlasterBurstTick = 0;
+  private pGt5HeadBlasterAngle = 0;
+  private pGt5LaserActive = false;
+  private pGt5LaserMode: 'normal' | 'battle' | null = null;
+  private pGt5LaserTimer = 0;
+  private pGt5LaserSfxTimer = 0;
+  private pGt5InvisibleTimer = 0;
+  private pGt5ArmsDetached = false;
+  private pGt5ArmTimer = 0;
+  private gt5ArmDrones: Gt5ArmDrone[] = [];
+  private nextGt5ArmDroneId = 1;
+  private pGt5ShieldRushTimer = 0;
+  private pGt5ShieldRushAngle = 0;
+  private pGt5ShieldRushHitKeys = new Set<TargetKey>();
+  private pGt5SlamTimer = 0;
+  private pGt5SlamTargetKey: TargetKey | null = null;
+  private pGt5SlamAngle = 0;
+  private pGt5SlamHit1 = false;
+  private pGt5SlamHit2 = false;
+  private pGt5MissMeTimer = 0;
+  private pGt5MissMeTargetKey: TargetKey | null = null;
+  private pGt5MissMeStage = 0;
+  private pGt5MissMeBannerTimer = 0;
+  private pGt5MissMeShoulderLaserTimer = 0;
+  private pGt5MissMeArmLaserTimer = 0;
+  private pGt5MissMeBehindX = 0;
+  private pGt5MissMeBehindY = 0;
+  private pScreenImmunityTextCd = 0;
+  private eGeneralStunTimer = 0;
+  private allyGeneralStunTimer = 0;
+  private eDetainerCutsceneTimer = 0;
+  private eDetainerArmless = false;
+  private eDetainerRedEyeLaserCd = 2.0;
+  private eDetainerRedEyeLaserTimer = 0;
+  private eDetainerRedEyeLaserTick = 0;
+  private eDetainerRedEyeLaserAngle = Math.PI;
+  private eDetainerSelfPunchTick = 0;
 
   // Sandbox mode state
   public isSandboxMode = false;
@@ -683,6 +762,13 @@ export class ArenaEngine {
   private oppUscReflectActive = false;
   private oppUscLaserActive = false;
   private oppUscGrabActive = false;
+  private oppGt5BattleMode = false;
+  private oppGt5Invisible = false;
+  private oppGt5HideLeftArm = false;
+  private oppGt5HideRightArm = false;
+  private oppGt5LaserActive = false;
+  private oppGt5ShieldRushActive = false;
+  private oppGt5SlamPhase = 0;
   private oppLastDealtHitTime = 0;
 
   // Boss state
@@ -1020,7 +1106,7 @@ export class ArenaEngine {
     this.pDashTimer = 0;
     this.pFlameTimer = 0;
     this.cooldowns = hero.skills.map(() => 0);
-    this.pScaleMultiplier = charId === 'upgrade_scientist' ? 1.3 : 1;
+    this.pScaleMultiplier = charId === 'upgrade_scientist' ? 1.3 : charId === 'gt5' ? 1.5 : 1;
     this.pStompTimer = 0;
     this.pStompExecuted = false;
     this.pCoreLaserSlowTimer = 0;
@@ -1219,6 +1305,44 @@ export class ArenaEngine {
     this.mafiaSummons = [];
     this.nextMafiaSummonId = 1;
     this.activeBossSummonTarget = null;
+    this.activeBossArmDroneTarget = null;
+
+    this.pGt5BattleMode = false;
+    this.gt5NormalCooldowns = GT5_NORMAL_SKILLS.map(() => 0);
+    this.gt5BattleCooldowns = GT5_BATTLE_SKILLS.map(() => 0);
+    this.pGt5HeadBlasterBurstLeft = 0;
+    this.pGt5HeadBlasterBurstTick = 0;
+    this.pGt5LaserActive = false;
+    this.pGt5LaserMode = null;
+    this.pGt5LaserTimer = 0;
+    this.pGt5LaserSfxTimer = 0;
+    this.pGt5InvisibleTimer = 0;
+    this.pGt5ArmsDetached = false;
+    this.pGt5ArmTimer = 0;
+    this.gt5ArmDrones = [];
+    this.nextGt5ArmDroneId = 1;
+    this.pGt5ShieldRushTimer = 0;
+    this.pGt5ShieldRushHitKeys.clear();
+    this.pGt5SlamTimer = 0;
+    this.pGt5SlamTargetKey = null;
+    this.pGt5SlamHit1 = false;
+    this.pGt5SlamHit2 = false;
+    this.pGt5MissMeTimer = 0;
+    this.pGt5MissMeTargetKey = null;
+    this.pGt5MissMeStage = 0;
+    this.pGt5MissMeBannerTimer = 0;
+    this.pGt5MissMeShoulderLaserTimer = 0;
+    this.pGt5MissMeArmLaserTimer = 0;
+    this.pScreenImmunityTextCd = 0;
+    this.eGeneralStunTimer = 0;
+    this.allyGeneralStunTimer = 0;
+    this.eDetainerCutsceneTimer = 0;
+    this.eDetainerArmless = false;
+    this.eDetainerRedEyeLaserCd = 2.0;
+    this.eDetainerRedEyeLaserTimer = 0;
+    this.eDetainerRedEyeLaserTick = 0;
+    this.eDetainerRedEyeLaserAngle = Math.atan2(this.py - this.ey, this.px - this.ex);
+    this.eDetainerSelfPunchTick = 0;
 
     this.ex = ARENA_W / 2 + 220;
     this.ey = ARENA_H / 2;
@@ -1533,6 +1657,13 @@ export class ArenaEngine {
 
   private applyDoomRedScreenDamage(amount: number) {
     if (!this.running || amount <= 0) return;
+    if (this.charId === 'gt5') {
+      if (this.pScreenImmunityTextCd <= 0) {
+        this.pScreenImmunityTextCd = 1.2;
+        this.spawnFloatingText(this.px, this.py - this.pRadius * this.pScaleMultiplier - 18, '🛡️ ИММУНИТЕТ К ЭКРАНАМ', '#facc15', true);
+      }
+      return;
+    }
     if (this.isCoopMode && this.coopActiveAiTargetId && this.coopActiveAiTargetId !== this.coopMyId) {
       return; // Each alive client applies local red-screen tick independently
     }
@@ -1704,6 +1835,14 @@ export class ArenaEngine {
     this.pInjuredTitanYouAreMineLaserTick = 0;
     this.pInjuredTitanYouAreMineLaserSfx = 0;
     this.pInjuredTitanYouAreMineCrackTimer = 0;
+    this.eGeneralStunTimer = 0;
+    this.allyGeneralStunTimer = 0;
+    this.eDetainerCutsceneTimer = 0;
+    this.eDetainerArmless = false;
+    this.eDetainerRedEyeLaserCd = 2.0;
+    this.eDetainerRedEyeLaserTimer = 0;
+    this.eDetainerRedEyeLaserTick = 0;
+    this.eDetainerSelfPunchTick = 0;
     this.resetDoomState(false);
     this.sfx.stopTvScreen(0.12);
   }
@@ -1743,7 +1882,7 @@ export class ArenaEngine {
     this.pCastAnim = 0;
     this.pDashTimer = 0;
     this.pFlameTimer = 0;
-    this.pScaleMultiplier = charId === 'upgrade_scientist' ? 1.3 : 1;
+    this.pScaleMultiplier = charId === 'upgrade_scientist' ? 1.3 : charId === 'gt5' ? 1.5 : 1;
     this.pStompTimer = 0;
     this.pStompExecuted = false;
     this.pCoreLaserSlowTimer = 0;
@@ -1832,6 +1971,32 @@ export class ArenaEngine {
     this.pUscPushVy = 0;
     this.mafiaSummons = [];
     this.activeBossSummonTarget = null;
+    this.activeBossArmDroneTarget = null;
+    this.pGt5BattleMode = false;
+    this.gt5NormalCooldowns = GT5_NORMAL_SKILLS.map(() => 0);
+    this.gt5BattleCooldowns = GT5_BATTLE_SKILLS.map(() => 0);
+    this.pGt5HeadBlasterBurstLeft = 0;
+    this.pGt5HeadBlasterBurstTick = 0;
+    this.pGt5LaserActive = false;
+    this.pGt5LaserMode = null;
+    this.pGt5LaserTimer = 0;
+    this.pGt5LaserSfxTimer = 0;
+    this.pGt5InvisibleTimer = 0;
+    this.pGt5ArmsDetached = false;
+    this.pGt5ArmTimer = 0;
+    this.gt5ArmDrones = [];
+    this.pGt5ShieldRushTimer = 0;
+    this.pGt5ShieldRushHitKeys.clear();
+    this.pGt5SlamTimer = 0;
+    this.pGt5SlamTargetKey = null;
+    this.pGt5SlamHit1 = false;
+    this.pGt5SlamHit2 = false;
+    this.pGt5MissMeTimer = 0;
+    this.pGt5MissMeTargetKey = null;
+    this.pGt5MissMeStage = 0;
+    this.pGt5MissMeBannerTimer = 0;
+    this.pGt5MissMeShoulderLaserTimer = 0;
+    this.pGt5MissMeArmLaserTimer = 0;
     for (const p of this.projectiles) {
       if (p.uscFrozen) {
         const ang = Math.atan2(p.vy, p.vx) || 0;
@@ -1907,6 +2072,15 @@ export class ArenaEngine {
     this.eDetainerLaserAngle = this.eAngle;
     this.eDetainerTrailTimer = 0;
     this.eOrbHoldTimer = 0;
+    this.eDetainerCutsceneTimer = 0;
+    this.eDetainerArmless = false;
+    this.eDetainerRedEyeLaserCd = 2.0;
+    this.eDetainerRedEyeLaserTimer = 0;
+    this.eDetainerRedEyeLaserTick = 0;
+    this.eDetainerRedEyeLaserAngle = this.eAngle;
+    this.eDetainerSelfPunchTick = 0;
+    this.eGeneralStunTimer = 0;
+    this.allyGeneralStunTimer = 0;
     this.eJuggPunchCd = 0.8;
     this.eJuggRamCd = 2.5;
     this.eJuggRamWindup = 0;
@@ -2085,6 +2259,8 @@ export class ArenaEngine {
     this.cooldowns = this.cooldowns.map(() => 0);
     this.titanNormalCooldowns = this.titanNormalCooldowns.map(() => 0);
     this.titanBattleCooldowns = this.titanBattleCooldowns.map(() => 0);
+    this.gt5NormalCooldowns = this.gt5NormalCooldowns.map(() => 0);
+    this.gt5BattleCooldowns = this.gt5BattleCooldowns.map(() => 0);
     this.sfx.shield();
     this.spawnBurst(this.px, this.py, '#4ade80', 14);
     this.spawnFloatingText(this.px, this.py - 62, '💚 HP И КД ВОССТАНОВЛЕНЫ', '#4ade80', true);
@@ -2142,7 +2318,8 @@ export class ArenaEngine {
     this.oppIsFlaming = false;
     this.oppSoundScreenActive = false;
     this.oppRtxActive = false;
-    this.oppScaleMultiplier = opts.opponentCharId === 'upgrade_scientist' ? 1.3 : 1;
+    this.oppScaleMultiplier =
+      opts.opponentCharId === 'upgrade_scientist' ? 1.3 : opts.opponentCharId === 'gt5' ? 1.5 : 1;
     this.oppStompProgress = 0;
     this.oppCoreLaserActive = false;
     this.oppTitanBattleMode = false;
@@ -2172,6 +2349,13 @@ export class ArenaEngine {
     this.oppUscReflectActive = false;
     this.oppUscLaserActive = false;
     this.oppUscGrabActive = false;
+    this.oppGt5BattleMode = false;
+    this.oppGt5Invisible = false;
+    this.oppGt5HideLeftArm = false;
+    this.oppGt5HideRightArm = false;
+    this.oppGt5LaserActive = false;
+    this.oppGt5ShieldRushActive = false;
+    this.oppGt5SlamPhase = 0;
 
     this.camX = (this.px + this.ex) / 2;
     this.camY = (this.py + this.ey) / 2;
@@ -2254,6 +2438,13 @@ export class ArenaEngine {
     if (typeof state.uscReflectActive === 'boolean') this.oppUscReflectActive = state.uscReflectActive;
     if (typeof state.uscLaserActive === 'boolean') this.oppUscLaserActive = state.uscLaserActive;
     if (typeof state.uscGrabActive === 'boolean') this.oppUscGrabActive = state.uscGrabActive;
+    if (typeof state.gt5BattleMode === 'boolean') this.oppGt5BattleMode = state.gt5BattleMode;
+    if (typeof state.gt5Invisible === 'boolean') this.oppGt5Invisible = state.gt5Invisible;
+    if (typeof state.gt5HideLeftArm === 'boolean') this.oppGt5HideLeftArm = state.gt5HideLeftArm;
+    if (typeof state.gt5HideRightArm === 'boolean') this.oppGt5HideRightArm = state.gt5HideRightArm;
+    if (typeof state.gt5LaserActive === 'boolean') this.oppGt5LaserActive = state.gt5LaserActive;
+    if (typeof state.gt5ShieldRushActive === 'boolean') this.oppGt5ShieldRushActive = state.gt5ShieldRushActive;
+    if (typeof state.gt5SlamPhase === 'number') this.oppGt5SlamPhase = state.gt5SlamPhase;
   }
 
   public applyRemoteEvent(event: any) {
@@ -2262,6 +2453,13 @@ export class ArenaEngine {
       case 'hit': {
         const amount = Number(event.amount || 0);
         if (amount <= 0) break;
+        if (event.isScreen && this.charId === 'gt5') {
+          if (this.pScreenImmunityTextCd <= 0) {
+            this.pScreenImmunityTextCd = 1.2;
+            this.spawnFloatingText(this.px, this.py - this.pRadius * this.pScaleMultiplier - 18, '🛡️ ИММУНИТЕТ К ЭКРАНАМ', '#facc15', true);
+          }
+          break;
+        }
         if (event.isLaser && this.isPlayerAbsorbingLasers()) {
           const healAmt = Math.max(1, Math.round(amount * 0.85));
           this.healTvmanFromLaser(healAmt);
@@ -2386,6 +2584,13 @@ export class ArenaEngine {
         break;
       }
       case 'pvp_slow': {
+        if (event.isScreen && this.charId === 'gt5') {
+          if (this.pScreenImmunityTextCd <= 0) {
+            this.pScreenImmunityTextCd = 1.2;
+            this.spawnFloatingText(this.px, this.py - this.pRadius * this.pScaleMultiplier - 18, '🛡️ ИММУНИТЕТ К ЭКРАНАМ', '#facc15', true);
+          }
+          break;
+        }
         this.pPvpSlowTimer = Math.max(this.pPvpSlowTimer, Number(event.duration ?? 0.32));
         this.pPvpSlowMult = Math.min(this.pPvpSlowMult, Number(event.factor ?? 0.25));
         break;
@@ -2482,7 +2687,8 @@ export class ArenaEngine {
           castAnim: 0,
           soundScreenActive: false,
           rtxActive: false,
-          scaleMultiplier: pl.character === 'upgrade_scientist' ? 1.3 : 1,
+          scaleMultiplier:
+            pl.character === 'upgrade_scientist' ? 1.3 : pl.character === 'gt5' ? 1.5 : 1,
           stompProgress: 0,
           coreLaserActive: false,
           titanBattleMode: false,
@@ -2513,6 +2719,13 @@ export class ArenaEngine {
           uscReflectActive: false,
           uscLaserActive: false,
           uscGrabActive: false,
+          gt5BattleMode: false,
+          gt5Invisible: false,
+          gt5HideLeftArm: false,
+          gt5HideRightArm: false,
+          gt5LaserActive: false,
+          gt5ShieldRushActive: false,
+          gt5SlamPhase: 0,
         });
       }
     });
@@ -2616,6 +2829,13 @@ export class ArenaEngine {
     if (typeof state.uscReflectActive === 'boolean') peer.uscReflectActive = state.uscReflectActive;
     if (typeof state.uscLaserActive === 'boolean') peer.uscLaserActive = state.uscLaserActive;
     if (typeof state.uscGrabActive === 'boolean') peer.uscGrabActive = state.uscGrabActive;
+    if (typeof state.gt5BattleMode === 'boolean') peer.gt5BattleMode = state.gt5BattleMode;
+    if (typeof state.gt5Invisible === 'boolean') peer.gt5Invisible = state.gt5Invisible;
+    if (typeof state.gt5HideLeftArm === 'boolean') peer.gt5HideLeftArm = state.gt5HideLeftArm;
+    if (typeof state.gt5HideRightArm === 'boolean') peer.gt5HideRightArm = state.gt5HideRightArm;
+    if (typeof state.gt5LaserActive === 'boolean') peer.gt5LaserActive = state.gt5LaserActive;
+    if (typeof state.gt5ShieldRushActive === 'boolean') peer.gt5ShieldRushActive = state.gt5ShieldRushActive;
+    if (typeof state.gt5SlamPhase === 'number') peer.gt5SlamPhase = state.gt5SlamPhase;
   }
 
   public applyCoopBossSync(state: any) {
@@ -2640,6 +2860,10 @@ export class ArenaEngine {
     if (typeof state.eDetainerPunchAnim === 'number') this.eDetainerPunchAnim = state.eDetainerPunchAnim;
     if (typeof state.eDetainerLaserTimer === 'number') this.eDetainerLaserTimer = state.eDetainerLaserTimer;
     if (typeof state.eDetainerLaserAngle === 'number') this.eDetainerLaserAngle = state.eDetainerLaserAngle;
+    if (typeof state.eDetainerArmless === 'boolean') this.eDetainerArmless = state.eDetainerArmless;
+    if (typeof state.eDetainerCutsceneTimer === 'number') this.eDetainerCutsceneTimer = state.eDetainerCutsceneTimer;
+    if (typeof state.eDetainerRedEyeLaserTimer === 'number') this.eDetainerRedEyeLaserTimer = state.eDetainerRedEyeLaserTimer;
+    if (typeof state.eDetainerRedEyeLaserAngle === 'number') this.eDetainerRedEyeLaserAngle = state.eDetainerRedEyeLaserAngle;
     if (typeof state.eJuggLaserTimer === 'number') this.eJuggLaserTimer = state.eJuggLaserTimer;
     if (typeof state.eJuggEyeLaserAngle === 'number') this.eJuggEyeLaserAngle = state.eJuggEyeLaserAngle;
     if (typeof state.eJuggSpinTimer === 'number') this.eJuggSpinTimer = state.eJuggSpinTimer;
@@ -3107,7 +3331,7 @@ export class ArenaEngine {
 
   private pickCoopBossTarget(): { id: string; x: number; y: number; radius: number; scale: number; isDashing: boolean } | null {
     const candidates: Array<{ id: string; x: number; y: number; radius: number; scale: number; isDashing: boolean; dist: number }> = [];
-    if (!this.coopDowned && this.pHp > 0) {
+    if (!this.coopDowned && this.pHp > 0 && !(this.charId === 'gt5' && this.pGt5InvisibleTimer > 0)) {
       candidates.push({
         id: this.coopMyId,
         x: this.px,
@@ -3120,6 +3344,7 @@ export class ArenaEngine {
     }
     for (const peer of this.coopPeers.values()) {
       if (!peer.alive || peer.hp <= 0) continue;
+      if (peer.character === 'gt5' && peer.gt5Invisible) continue;
       const hDef = CHARACTERS[peer.character] ?? CHARACTERS.videotaper;
       candidates.push({
         id: peer.id,
@@ -3379,6 +3604,13 @@ export class ArenaEngine {
       upgradeScientistReflectActive: peer.character === 'upgrade_scientist' && peer.uscReflectActive,
       upgradeScientistLaserActive: peer.character === 'upgrade_scientist' && peer.uscLaserActive,
       upgradeScientistGrabActive: peer.character === 'upgrade_scientist' && peer.uscGrabActive,
+      gt5BattleMode: peer.character === 'gt5' && peer.gt5BattleMode,
+      gt5Invisible: peer.character === 'gt5' && peer.gt5Invisible,
+      gt5HideLeftArm: peer.character === 'gt5' && peer.gt5HideLeftArm,
+      gt5HideRightArm: peer.character === 'gt5' && peer.gt5HideRightArm,
+      gt5LaserActive: peer.character === 'gt5' && peer.gt5LaserActive,
+      gt5ShieldRushActive: peer.character === 'gt5' && peer.gt5ShieldRushActive,
+      gt5SlamPhase: peer.character === 'gt5' ? peer.gt5SlamPhase : 0,
     };
   }
 
@@ -3466,6 +3698,14 @@ export class ArenaEngine {
       upgradeScientistReflectActive: this.pvpOpponentCharId === 'upgrade_scientist' && this.oppUscReflectActive,
       upgradeScientistLaserActive: this.pvpOpponentCharId === 'upgrade_scientist' && this.oppUscLaserActive,
       upgradeScientistGrabActive: this.pvpOpponentCharId === 'upgrade_scientist' && this.oppUscGrabActive,
+      gt5BattleMode: this.pvpOpponentCharId === 'gt5' && this.oppGt5BattleMode,
+      gt5Invisible: this.pvpOpponentCharId === 'gt5' && this.oppGt5Invisible,
+      gt5HideLeftArm: this.pvpOpponentCharId === 'gt5' && this.oppGt5HideLeftArm,
+      gt5HideRightArm: this.pvpOpponentCharId === 'gt5' && this.oppGt5HideRightArm,
+      gt5LaserActive: this.pvpOpponentCharId === 'gt5' && this.oppGt5LaserActive,
+      gt5ShieldRushActive: this.pvpOpponentCharId === 'gt5' && this.oppGt5ShieldRushActive,
+      gt5SlamPhase: this.pvpOpponentCharId === 'gt5' ? this.oppGt5SlamPhase : 0,
+      alphaOverride: this.pvpOpponentCharId === 'gt5' && this.oppGt5Invisible ? 0 : 1,
     };
   }
 
@@ -3491,6 +3731,9 @@ export class ArenaEngine {
     const hero = CHARACTERS[this.charId];
     if (this.charId === 'titan') {
       return this.pTitanBattleMode ? TITAN_BATTLE_SKILLS : TITAN_NORMAL_SKILLS;
+    }
+    if (this.charId === 'gt5') {
+      return this.pGt5BattleMode ? GT5_BATTLE_SKILLS : GT5_NORMAL_SKILLS;
     }
     if (this.charId === 'executioner') {
       const skills = [...hero.skills];
@@ -3528,7 +3771,11 @@ export class ArenaEngine {
         ? this.pTitanBattleMode
           ? this.titanBattleCooldowns
           : this.titanNormalCooldowns
-        : this.cooldowns;
+        : this.charId === 'gt5'
+          ? this.pGt5BattleMode
+            ? this.gt5BattleCooldowns
+            : this.gt5NormalCooldowns
+          : this.cooldowns;
 
     if (this.charId === 'speakerman') {
       if (this.pSpeakerJetpackTimer > 0 && slot !== 2 && slot !== 4) {
@@ -3606,6 +3853,28 @@ export class ArenaEngine {
       }
       if (slot === 4 && this.mafiaSummons.length >= 3) {
         this.spawnFloatingText(this.px, this.py - 56, '🕶️ МАКСИМУМ МАФИЙ (3/3)!', '#a3e635', true);
+        return;
+      }
+    }
+
+    if (this.charId === 'gt5') {
+      if (this.pGt5MissMeTimer > 0 || this.pGt5SlamTimer > 0 || this.pGt5ShieldRushTimer > 0) {
+        return;
+      }
+      if (!this.pGt5BattleMode && slot === 3 && this.pGt5LaserActive) {
+        this.stopGt5Lasers(true);
+        return;
+      }
+      if (this.pGt5BattleMode && slot === 3 && this.pGt5LaserActive) {
+        this.stopGt5Lasers(true);
+        return;
+      }
+      if (this.pGt5BattleMode && slot === 2 && this.pGt5InvisibleTimer > 0) {
+        this.stopGt5Invisibility(true);
+        return;
+      }
+      if (!this.pGt5BattleMode && slot === 5 && this.pGt5ArmsDetached) {
+        this.recallGt5Arms(true);
         return;
       }
     }
@@ -3799,8 +4068,22 @@ export class ArenaEngine {
       return;
     }
 
+    if (this.charId === 'gt5') {
+      if (this.pGt5ArmsDetached) {
+        if ((!this.pGt5BattleMode && slot === 0) || (this.pGt5BattleMode && (slot === 0 || slot === 1))) {
+          this.spawnFloatingText(this.px, this.py - 68, '🦾 СНАЧАЛА ВЕРНИТЕ РУКИ!', '#f87171', true);
+          return;
+        }
+      } else {
+        if ((!this.pGt5BattleMode && slot === 7) || (this.pGt5BattleMode && slot === 6)) {
+          this.spawnFloatingText(this.px, this.py - 68, '🦾 СНАЧАЛА ОТСОЕДИНИТЕ РУКИ!', '#f87171', true);
+          return;
+        }
+      }
+    }
+
     const skill = activeSkills[slot];
-    // For Upgrade Titan Speaker Man Core Laser & Injured Titan TV Man Absorption: cooldown starts on deactivate/throw
+    // For Upgrade Titan Speaker Man Core Laser & Injured Titan TV Man Absorption & G-T 5.0 toggles: cooldown starts on deactivate/throw
     if (this.charId === 'brute' && slot === 4) {
       activeCooldowns[4] = Infinity;
     } else if (
@@ -3809,7 +4092,9 @@ export class ArenaEngine {
       !(this.charId === 'injured_tvman' && slot === 2) &&
       !(this.charId === 'injured_titan' && (slot === 1 || slot === 4)) &&
       !(this.charId === 'mafia' && (slot === 1 || slot === 4)) &&
-      !(this.charId === 'upgrade_scientist' && (slot === 1 || slot === 2))
+      !(this.charId === 'upgrade_scientist' && (slot === 1 || slot === 2)) &&
+      !(this.charId === 'gt5' && !this.pGt5BattleMode && (slot === 3 || slot === 5)) &&
+      !(this.charId === 'gt5' && this.pGt5BattleMode && (slot === 2 || slot === 3))
     ) {
       activeCooldowns[slot] = skill.cooldown;
     }
@@ -5762,6 +6047,287 @@ export class ArenaEngine {
           this.spawnFloatingText(t.x, t.y - t.radius - 28, '🌀 ТЕЛЕПОРТ РУК!', '#fb923c', true);
         }
       }
+    } else if (this.charId === 'gt5') {
+      // Cancel invisibility immediately on any attacking skill (everything except mode switch & invisibility itself)
+      const isNonAttackSkill =
+        (!this.pGt5BattleMode && slot === 6) ||
+        (this.pGt5BattleMode && (slot === 2 || slot === 5));
+      if (!isNonAttackSkill && this.pGt5InvisibleTimer > 0) {
+        this.stopGt5Invisibility(true);
+      }
+
+      if (!this.pGt5BattleMode) {
+        if (slot === 0) {
+          // Удар — 130 урона (кд 1.8с)
+          this.sfx.punch();
+          this.pAttackKind = 'gt5_punch';
+          this.pSwing = 1;
+          this.spawnMeleeSlash(aimAngle, 170, '#f59e0b', 130, 460, false);
+        } else if (slot === 1) {
+          // Бластеры головы — 20 оранжевых орбов по 6 урона (10 пар × 2 пушки, кд 8с)
+          this.pAttackKind = 'gt5_head_blasters';
+          this.pCastAnim = 1;
+          this.pGt5HeadBlasterAngle = aimAngle;
+          this.pGt5HeadBlasterBurstLeft = 9;
+          this.pGt5HeadBlasterBurstTick = 0.045;
+          this.fireGt5HeadBlasterPair(aimAngle, nearest);
+          this.spawnFloatingText(this.px, this.py - 84, '🔥 БЛАСТЕРЫ ГОЛОВЫ ×20!', '#fb923c', true);
+        } else if (slot === 2) {
+          // Выстрел ядром — жёлтый орб с фиолетовыми частицами: 100 урона + стан 2с (особая катсцена на Astro Deteiner) [кд 25с]
+          this.sfx.orb();
+          this.pAttackKind = 'gt5_core_shot';
+          this.pCastAnim = 1;
+          const corePos = this.getPlayerCorePos();
+          this.pushPlayerProjectile({
+            fromPlayer: true,
+            x: corePos.x + Math.cos(aimAngle) * 20,
+            y: corePos.y + Math.sin(aimAngle) * 20,
+            vx: Math.cos(aimAngle) * 760,
+            vy: Math.sin(aimAngle) * 760,
+            radius: 20,
+            damage: 100,
+            knockback: 260,
+            color: '#facc15',
+            coreColor: '#c084fc',
+            life: 2.8,
+            splashRadius: 95,
+            kind: 'orb',
+            uncatchableByDetainer: true,
+            gt5StunSec: 2.0,
+            gt5CoreDetainerEffect: true,
+          });
+          this.spawnBurst(corePos.x, corePos.y, '#c084fc', 16);
+          this.spawnFloatingText(this.px, this.py - 84, '🟡 ВЫСТРЕЛ ЯДРОМ!', '#facc15', true);
+        } else if (slot === 3) {
+          // Лазеры — из рук и плеч: 400 дпс (4 × 10 / 0.1с), до 15с, -45% скорости (если руки отсоединены — только плечи 200 дпс)
+          this.pGt5LaserActive = true;
+          this.pGt5LaserMode = 'normal';
+          this.pGt5LaserTimer = 15.0;
+          this.pGt5LaserSfxTimer = 0.65;
+          this.pAttackKind = 'lasers';
+          this.pCastAnim = 1;
+          this.sfx.laser(1.2);
+          const emitterIndices = this.pGt5ArmsDetached ? ([2, 3] as const) : ([0, 1, 2, 3] as const);
+          for (const emitterIndex of emitterIndices) {
+            this.spawnSustainedBeam({
+              fromPlayer: true,
+              emitterIndex,
+              getOrigin: () =>
+                getGt5LaserOrigins(this.px, this.py, this.pRadius, this.getPlayerSpriteOpts())[emitterIndex] ??
+                this.getPlayerCorePos(),
+              angle: aimAngle,
+              length: 1220,
+              width: emitterIndex < 2 ? 15 : 13,
+              color: '#facc15',
+              followOwnerAim: true,
+              trackRate: 0,
+              duration: 1.0,
+              ticks: 10,
+              damagePerTick: 10,
+              knockbackPerTick: 0,
+              infinite: true,
+              tag: 'gt5_lasers',
+            });
+          }
+          this.spawnFloatingText(
+            this.px,
+            this.py - 84,
+            this.pGt5ArmsDetached ? '⚡ ЛАЗЕРЫ ПЛЕЧ (200/с)!' : '⚡ ЛАЗЕРЫ (400/с)!',
+            '#fde047',
+            true
+          );
+        } else if (slot === 4) {
+          // Щит — жёлтый энергощит на 150 ХП (×6 в PvP) [кд 15с]
+          const shieldAmt = 150 * (this.isPvpMode ? 6 : 1);
+          this.pShield = Math.max(this.pShield, shieldAmt);
+          this.pMaxShield = Math.max(this.pMaxShield, shieldAmt);
+          this.pAttackKind = 'shield';
+          this.pCastAnim = 0.85;
+          this.sfx.shield();
+          this.shockwaves.push({
+            x: this.px,
+            y: this.py,
+            radius: 26,
+            maxRadius: 170,
+            color: '#fbbf24',
+            life: 0.36,
+            maxLife: 0.36,
+          });
+          this.spawnBurst(this.px, this.py, '#fde047', 16);
+          this.spawnFloatingText(this.px, this.py - 84, `🛡️ ЭНЕРГОЩИТ +${shieldAmt}!`, '#fbbf24', true);
+        } else if (slot === 5) {
+          // Отсоединить руки — 2 дрона по 70 ХП, каждый 200 ДПС, возврат через 20с или по повторному нажатию [кд 20с]
+          if (this.pGt5LaserActive && this.pGt5LaserMode === 'normal') {
+            for (let i = this.beams.length - 1; i >= 0; i--) {
+              if (this.beams[i].tag === 'gt5_lasers' && this.beams[i].emitterIndex < 2) {
+                this.beams.splice(i, 1);
+              }
+            }
+          }
+          this.pGt5ArmsDetached = true;
+          this.pGt5ArmTimer = 20.0;
+          this.gt5ArmDrones = (['left', 'right'] as const).map((side, idx) => {
+            const offAng = aimAngle + (idx === 0 ? -Math.PI * 0.45 : Math.PI * 0.45);
+            const sx = Math.max(70, Math.min(ARENA_W - 70, this.px + Math.cos(offAng) * 86));
+            const sy = Math.max(70, Math.min(ARENA_H - 70, this.py + Math.sin(offAng) * 86));
+            return {
+              id: this.nextGt5ArmDroneId++,
+              side,
+              x: sx,
+              y: sy,
+              vx: 0,
+              vy: 0,
+              hp: 70,
+              maxHp: 70,
+              radius: 26,
+              angle: aimAngle,
+              hitFlash: 0,
+              laserTick: 0,
+              laserSfx: 0,
+              firing: false,
+              aimX: sx + Math.cos(aimAngle) * 200,
+              aimY: sy + Math.sin(aimAngle) * 200,
+            };
+          });
+          this.pCastAnim = 0.85;
+          this.sfx.dash();
+          this.spawnBurst(this.px, this.py, '#fb923c', 18);
+          this.spawnFloatingText(this.px, this.py - 84, '🦾 РУКИ ОТСОЕДИНЕНЫ (2×200/с, 20с)!', '#fb923c', true);
+        } else if (slot === 6) {
+          // Перейти в Боевой режим (КД 3с общий)
+          if (this.pGt5LaserActive) {
+            this.stopGt5Lasers(true);
+          }
+          this.pGt5BattleMode = true;
+          this.gt5NormalCooldowns[6] = 3.0;
+          this.gt5BattleCooldowns[5] = 3.0;
+          this.cooldowns = [...this.gt5BattleCooldowns];
+          this.pAttackKind = 'mode_switch';
+          this.pCastAnim = 0.7;
+          this.sfx.modeSwitch(true);
+          this.shockwaves.push({
+            x: this.px,
+            y: this.py,
+            radius: 22,
+            maxRadius: 175,
+            color: '#f97316',
+            life: 0.34,
+            maxLife: 0.34,
+          });
+          this.spawnFloatingText(this.px, this.py - 84, '⚔️ БОЕВОЙ РЕЖИМ!', '#fb923c', true);
+        } else if (slot === 7) {
+          this.startGt5MissMe(aimAngle);
+        }
+      } else {
+        // Боевой режим G-T 5.0
+        if (slot === 0) {
+          // Меч — 200 урона (кд 2.1с)
+          this.sfx.hammerHit();
+          this.pAttackKind = 'gt5_sword';
+          this.pSwing = 1;
+          this.spawnMeleeSlash(aimAngle, 185, '#fb923c', 200, 500, true);
+        } else if (slot === 1) {
+          // Вбить в землю — захват 200 + добивание обеими руками 400 (кд 35с)
+          const targets = this.getLivingTargets();
+          const t = targets.length > 0 ? nearest : null;
+          if (!t || Math.hypot(t.x - this.px, t.y - this.py) > 420 + t.radius) {
+            this.gt5BattleCooldowns[1] = 0;
+            this.cooldowns = [...this.gt5BattleCooldowns];
+            this.spawnFloatingText(this.px, this.py - 84, '📏 ПОДОЙДИТЕ БЛИЖЕ К ВРАГУ!', '#f87171', true);
+          } else {
+            this.pGt5SlamTimer = 1.6;
+            this.pGt5SlamTargetKey = t.key;
+            this.pGt5SlamAngle = Math.atan2(t.y - this.py, t.x - this.px);
+            this.pGt5SlamHit1 = false;
+            this.pGt5SlamHit2 = false;
+            this.pAngle = this.pGt5SlamAngle;
+            this.pAttackKind = 'gt5_slam';
+            this.pCastAnim = 1;
+            this.sfx.punch();
+            this.spawnFloatingText(this.px, this.py - 84, '💥 ЗАХВАТ В ЗЕМЛЮ!', '#f97316', true);
+          }
+        } else if (slot === 2) {
+          // Невидимость — 10с (вкл/выкл, спадает при атаке) [кд 25с]
+          this.pGt5InvisibleTimer = 10.0;
+          this.sfx.teleport();
+          this.spawnBurst(this.px, this.py, '#e2e8f0', 14);
+          this.spawnFloatingText(this.px, this.py - 84, '👻 НЕВИДИМОСТЬ (10с)!', '#e2e8f0', true);
+        } else if (slot === 3) {
+          // Лазеры плеч — 200 дпс (2 × 10 / 0.1с), до 15с, -25% скорости [кд 20с]
+          this.pGt5LaserActive = true;
+          this.pGt5LaserMode = 'battle';
+          this.pGt5LaserTimer = 15.0;
+          this.pGt5LaserSfxTimer = 0.65;
+          this.pAttackKind = 'lasers';
+          this.pCastAnim = 1;
+          this.sfx.laser(1.1);
+          for (const emitterIndex of [2, 3] as const) {
+            this.spawnSustainedBeam({
+              fromPlayer: true,
+              emitterIndex,
+              getOrigin: () =>
+                getGt5LaserOrigins(this.px, this.py, this.pRadius, this.getPlayerSpriteOpts())[emitterIndex] ??
+                this.getPlayerCorePos(),
+              angle: aimAngle,
+              length: 1220,
+              width: 14,
+              color: '#fde047',
+              followOwnerAim: true,
+              trackRate: 0,
+              duration: 1.0,
+              ticks: 10,
+              damagePerTick: 10,
+              knockbackPerTick: 0,
+              infinite: true,
+              tag: 'gt5_lasers',
+            });
+          }
+          this.spawnFloatingText(this.px, this.py - 84, '⚡ ЛАЗЕРЫ ПЛЕЧ (200/с)!', '#fde047', true);
+        } else if (slot === 4) {
+          // Щит раш — рывок вперёд со щитом на 200 урона [кд 10с]
+          this.pGt5ShieldRushTimer = 0.48;
+          this.pGt5ShieldRushAngle = aimAngle;
+          this.pGt5ShieldRushHitKeys.clear();
+          this.pAttackKind = 'gt5_shield_bash';
+          this.pCastAnim = 0.85;
+          this.sfx.dash();
+          this.sfx.shield();
+          this.shockwaves.push({
+            x: this.px,
+            y: this.py,
+            radius: 24,
+            maxRadius: 155,
+            color: '#fbbf24',
+            life: 0.3,
+            maxLife: 0.3,
+          });
+          this.spawnFloatingText(this.px, this.py - 84, '🛡️ ЩИТ РАШ (200)!', '#fbbf24', true);
+        } else if (slot === 5) {
+          // Вернуться в Обычный режим (КД 3с общий)
+          if (this.pGt5LaserActive) {
+            this.stopGt5Lasers(true);
+          }
+          this.pGt5BattleMode = false;
+          this.gt5NormalCooldowns[6] = 3.0;
+          this.gt5BattleCooldowns[5] = 3.0;
+          this.cooldowns = [...this.gt5NormalCooldowns];
+          this.pAttackKind = 'mode_switch';
+          this.pCastAnim = 0.7;
+          this.sfx.modeSwitch(false);
+          this.shockwaves.push({
+            x: this.px,
+            y: this.py,
+            radius: 22,
+            maxRadius: 175,
+            color: '#f59e0b',
+            life: 0.34,
+            maxLife: 0.34,
+          });
+          this.spawnFloatingText(this.px, this.py - 84, '🔄 ОБЫЧНЫЙ РЕЖИМ!', '#f59e0b', true);
+        } else if (slot === 6) {
+          this.startGt5MissMe(aimAngle);
+        }
+      }
     }
 
     this.emitHud();
@@ -6024,9 +6590,293 @@ export class ArenaEngine {
     }
   }
 
+  private fireGt5HeadBlasterPair(aimAngle: number, nearest: { x: number; y: number }) {
+    this.sfx.orb();
+    const cannons = getGt5HeadBlasterOrigins(this.px, this.py, this.pRadius, this.getPlayerSpriteOpts());
+    for (let idx = 0; idx < 2; idx++) {
+      const org = cannons[idx];
+      const baseAng = this.autoAim ? Math.atan2(nearest.y - org.y, nearest.x - org.x) : aimAngle;
+      const spread = (Math.random() - 0.5) * 0.14;
+      const shotAng = baseAng + spread;
+      this.pushPlayerProjectile({
+        fromPlayer: true,
+        x: org.x + Math.cos(shotAng) * 8,
+        y: org.y + Math.sin(shotAng) * 8,
+        vx: Math.cos(shotAng) * 780,
+        vy: Math.sin(shotAng) * 780,
+        radius: 9,
+        damage: 6,
+        knockback: 35,
+        color: '#f97316',
+        coreColor: '#fef08a',
+        life: 1.8,
+        kind: 'orb',
+      });
+    }
+  }
+
+  private stopGt5Lasers(startCooldown: boolean) {
+    if (!this.pGt5LaserActive && this.pGt5LaserTimer <= 0) return;
+    const prevMode = this.pGt5LaserMode;
+    this.pGt5LaserActive = false;
+    this.pGt5LaserMode = null;
+    this.pGt5LaserTimer = 0;
+    this.pGt5LaserSfxTimer = 0;
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      if (this.beams[i].tag === 'gt5_lasers') {
+        this.beams.splice(i, 1);
+      }
+    }
+    if (startCooldown) {
+      if (prevMode === 'normal') {
+        this.gt5NormalCooldowns[3] = 25.0;
+      } else if (prevMode === 'battle') {
+        this.gt5BattleCooldowns[3] = 20.0;
+      }
+      this.cooldowns = [...(this.pGt5BattleMode ? this.gt5BattleCooldowns : this.gt5NormalCooldowns)];
+      this.spawnFloatingText(this.px, this.py - 84, '⚡ ЛАЗЕРЫ ВЫКЛ', '#fde047');
+    }
+    this.emitHud();
+  }
+
+  private stopGt5Invisibility(startCooldown: boolean) {
+    if (this.pGt5InvisibleTimer <= 0) return;
+    this.pGt5InvisibleTimer = 0;
+    if (startCooldown) {
+      this.gt5BattleCooldowns[2] = 25.0;
+      if (this.pGt5BattleMode) {
+        this.cooldowns = [...this.gt5BattleCooldowns];
+      }
+      this.spawnFloatingText(this.px, this.py - 84, '👻 НЕВИДИМОСТЬ СНЯТА', '#cbd5e1');
+    }
+    this.emitHud();
+  }
+
+  private startGt5MissMe(aimAngle: number) {
+    if (this.pGt5LaserActive) this.stopGt5Lasers(true);
+    if (this.pGt5InvisibleTimer > 0) this.stopGt5Invisibility(true);
+    this.gt5NormalCooldowns[7] = 40.0;
+    this.gt5BattleCooldowns[6] = 40.0;
+    this.cooldowns = [...(this.pGt5BattleMode ? this.gt5BattleCooldowns : this.gt5NormalCooldowns)];
+
+    const targets = this.getLivingTargets();
+    const target = targets.length > 0 ? this.getNearestLivingTarget() : null;
+    this.pGt5MissMeTimer = 4.2;
+    this.pGt5MissMeTargetKey = target ? target.key : null;
+    this.pGt5MissMeStage = 1;
+    this.pGt5MissMeBannerTimer = 0;
+    this.pGt5MissMeShoulderLaserTimer = 0;
+    this.pGt5MissMeArmLaserTimer = 0;
+
+    if (target) {
+      const targetFacing =
+        target.key === 'ally' ? this.allyAngle : this.eAngle;
+      const behindAng = targetFacing + Math.PI;
+      const distBehind = target.radius + this.getPlayerHitRadius() + 42;
+      const pad = this.pRadius + 28;
+      this.px = Math.max(pad, Math.min(ARENA_W - pad, target.x + Math.cos(behindAng) * distBehind));
+      this.py = Math.max(pad, Math.min(ARENA_H - pad, target.y + Math.sin(behindAng) * distBehind));
+      this.pAngle = Math.atan2(target.y - this.py, target.x - this.px);
+      this.pGt5MissMeBehindX = this.px;
+      this.pGt5MissMeBehindY = this.py;
+      if (!this.isPvpMode) {
+        if (target.key === 'ally') this.allyGeneralStunTimer = Math.max(this.allyGeneralStunTimer, 4.2);
+        else if (target.key === 'main') this.eGeneralStunTimer = Math.max(this.eGeneralStunTimer, 4.2);
+      }
+    } else {
+      this.pAngle = aimAngle;
+    }
+
+    this.sfx.teleport();
+    this.screenShake = Math.min(18, this.screenShake + 10);
+    this.spawnBurst(this.px, this.py, '#fde047', 22);
+    this.shockwaves.push({
+      x: this.px,
+      y: this.py,
+      radius: 26,
+      maxRadius: 210,
+      color: '#ef4444',
+      life: 0.4,
+      maxLife: 0.4,
+    });
+    this.emitHud();
+  }
+
+  private restoreGt5NormalArmLaserBeams() {
+    if (!this.pGt5LaserActive || this.pGt5LaserMode !== 'normal') return;
+    for (const emitterIndex of [0, 1] as const) {
+      const exists = this.beams.some((b) => b.tag === 'gt5_lasers' && b.emitterIndex === emitterIndex);
+      if (!exists) {
+        this.spawnSustainedBeam({
+          fromPlayer: true,
+          emitterIndex,
+          getOrigin: () =>
+            getGt5LaserOrigins(this.px, this.py, this.pRadius, this.getPlayerSpriteOpts())[emitterIndex] ??
+            this.getPlayerCorePos(),
+          angle: this.pAngle,
+          length: 1220,
+          width: 15,
+          color: '#facc15',
+          followOwnerAim: true,
+          trackRate: 0,
+          duration: 1.0,
+          ticks: 10,
+          damagePerTick: 10,
+          knockbackPerTick: 0,
+          infinite: true,
+          tag: 'gt5_lasers',
+        });
+      }
+    }
+  }
+
+  private recallGt5Arms(startCooldown: boolean) {
+    if (!this.pGt5ArmsDetached && this.gt5ArmDrones.length === 0) return;
+    this.pGt5ArmsDetached = false;
+    this.pGt5ArmTimer = 0;
+    this.gt5ArmDrones = [];
+    this.activeBossArmDroneTarget = null;
+    this.restoreGt5NormalArmLaserBeams();
+    if (startCooldown) {
+      this.gt5NormalCooldowns[5] = 20.0;
+      if (!this.pGt5BattleMode) {
+        this.cooldowns = [...this.gt5NormalCooldowns];
+      }
+    }
+    this.sfx.shield();
+    this.spawnBurst(this.px, this.py, '#fbbf24', 14);
+    this.spawnFloatingText(this.px, this.py - 84, '🦾 РУКИ ВЕРНУЛИСЬ!', '#fbbf24', true);
+    this.emitHud();
+  }
+
+  private damageGt5ArmDrone(drone: Gt5ArmDrone, amount: number, kbx: number, kby: number) {
+    if (drone.hp <= 0 || amount <= 0) return;
+    drone.hp = Math.max(0, drone.hp - amount);
+    drone.vx += kbx;
+    drone.vy += kby;
+    drone.hitFlash = 0.14;
+    this.sfx.hit();
+    this.spawnBurst(drone.x, drone.y, '#fb923c', 7);
+    this.spawnFloatingText(
+      drone.x + (Math.random() - 0.5) * 18,
+      drone.y - drone.radius - 10,
+      `-${Math.round(amount)}`,
+      '#fb923c'
+    );
+    if (drone.hp <= 0) {
+      this.sfx.explosion(0.24);
+      this.spawnBurst(drone.x, drone.y, '#f59e0b', 18);
+      this.spawnFloatingText(drone.x, drone.y - 40, '🦾 РУКА СЛОМАНА!', '#f87171', true);
+      if (this.activeBossArmDroneTarget === drone) {
+        this.activeBossArmDroneTarget = null;
+      }
+      const idx = this.gt5ArmDrones.indexOf(drone);
+      if (idx !== -1) this.gt5ArmDrones.splice(idx, 1);
+      if (this.gt5ArmDrones.length === 0 && this.pGt5ArmsDetached) {
+        this.pGt5ArmsDetached = false;
+        this.pGt5ArmTimer = 0;
+        this.restoreGt5NormalArmLaserBeams();
+        this.gt5NormalCooldowns[5] = 20.0;
+        if (!this.pGt5BattleMode) {
+          this.cooldowns = [...this.gt5NormalCooldowns];
+        }
+        this.spawnFloatingText(this.px, this.py - 84, '🦾 РУКИ ВОССТАНОВЛЕНЫ!', '#fbbf24', true);
+      }
+      this.emitHud();
+    }
+  }
+
+  private updateGt5ArmDrones(dt: number) {
+    if (!this.pGt5ArmsDetached) return;
+    if (this.pGt5MissMeTimer > 0) return;
+
+    this.pGt5ArmTimer = Math.max(0, this.pGt5ArmTimer - dt);
+    if (this.pGt5ArmTimer <= 0 || this.gt5ArmDrones.length === 0) {
+      this.recallGt5Arms(true);
+      return;
+    }
+
+    const targets = this.getLivingTargets();
+    const isTargetCharmed = (k: TargetKey) =>
+      k === 'main' ? this.eCharmedTimer > 0 : k === 'ally' ? this.allyCharmedTimer > 0 : false;
+    const damp = Math.pow(0.002, dt);
+
+    for (const d of this.gt5ArmDrones) {
+      d.hitFlash = Math.max(0, d.hitFlash - dt);
+      d.firing = false;
+      let best: EnemyTarget | null = null;
+      let bestDist = Infinity;
+      for (const t of targets) {
+        if (isTargetCharmed(t.key)) continue;
+        const dist = Math.hypot(t.x - d.x, t.y - d.y);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = t;
+        }
+      }
+      if (best) {
+        const angToTarget = Math.atan2(best.y - d.y, best.x - d.x);
+        d.angle = angToTarget;
+        const sideOffset = d.side === 'left' ? -0.45 : 0.45;
+        const desiredDist = best.radius + d.radius + 145;
+        const destX = best.x - Math.cos(angToTarget + sideOffset) * desiredDist;
+        const destY = best.y - Math.sin(angToTarget + sideOffset) * desiredDist;
+        const moveDx = destX - d.x;
+        const moveDy = destY - d.y;
+        const moveD = Math.hypot(moveDx, moveDy);
+        if (moveD > 14) {
+          const stepSpd = Math.min(460, moveD * 4.2);
+          d.x += (moveDx / moveD) * stepSpd * dt;
+          d.y += (moveDy / moveD) * stepSpd * dt;
+        }
+        if (bestDist <= 680) {
+          d.firing = true;
+          d.aimX = best.x;
+          d.aimY = best.y;
+          d.laserTick -= dt;
+          d.laserSfx -= dt;
+          if (d.laserSfx <= 0) {
+            d.laserSfx = 0.65;
+            this.sfx.laser(0.45);
+          }
+          if (d.laserTick <= 0) {
+            d.laserTick = 0.1; // 20 dmg / 0.1s = 200 DPS per arm
+            const canDetainerAbsorb =
+              best.enemyId === 'detainer' && !(best.key === 'main' && this.eDetainerArmless);
+            if (canDetainerAbsorb) {
+              const healAmt = 17;
+              if (best.key === 'ally') this.allyHp = Math.min(this.allyMaxHp, this.allyHp + healAmt);
+              else this.eHp = Math.min(this.eMaxHp, this.eHp + healAmt);
+            } else {
+              this.damageTarget(best.key, 20, 0, 0, '#fde047', true);
+            }
+          }
+        }
+      } else {
+        const orbitAng = this.time * 2.4 + (d.side === 'left' ? Math.PI * 0.75 : -Math.PI * 0.75);
+        const destX = this.px + Math.cos(orbitAng) * 95;
+        const destY = this.py + Math.sin(orbitAng) * 95;
+        d.x += (destX - d.x) * Math.min(1, dt * 6);
+        d.y += (destY - d.y) * Math.min(1, dt * 6);
+        d.angle = this.pAngle;
+      }
+
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.vx *= damp;
+      d.vy *= damp;
+      const pad = d.radius + 20;
+      d.x = Math.max(pad, Math.min(ARENA_W - pad, d.x));
+      d.y = Math.max(pad, Math.min(ARENA_H - pad, d.y));
+    }
+  }
+
   private isPlayerMoving(): boolean {
     if (this.pSoundScreenTimer > 0) return false;
     if (this.charId === 'upgrade_scientist' && (this.pUscSoundBlastTimer > 0 || this.pUscGrabTimer > 0)) {
+      return false;
+    }
+    if (this.charId === 'gt5' && (this.pGt5SlamTimer > 0 || this.pGt5MissMeTimer > 0)) {
       return false;
     }
     if (
@@ -6037,6 +6887,7 @@ export class ArenaEngine {
     }
     return (
       this.pDashTimer > 0 ||
+      this.pGt5ShieldRushTimer > 0 ||
       Math.abs(this.joystickVec.x) > 0.1 ||
       Math.abs(this.joystickVec.y) > 0.1 ||
       this.keys.has('KeyW') ||
@@ -6142,6 +6993,16 @@ export class ArenaEngine {
       upgradeScientistReflectActive: this.charId === 'upgrade_scientist' && this.pUscReflectActive,
       upgradeScientistLaserActive: this.charId === 'upgrade_scientist' && this.pUscLaserActive,
       upgradeScientistGrabActive: this.charId === 'upgrade_scientist' && this.pUscGrabTimer > 0 && !this.pUscGrabTeleported,
+      gt5BattleMode: this.charId === 'gt5' && this.pGt5BattleMode,
+      gt5Invisible: this.charId === 'gt5' && this.pGt5InvisibleTimer > 0,
+      gt5HideLeftArm: this.charId === 'gt5' && this.pGt5ArmsDetached,
+      gt5HideRightArm: this.charId === 'gt5' && this.pGt5ArmsDetached,
+      gt5LaserActive: this.charId === 'gt5' && (this.pGt5LaserActive || this.pGt5MissMeShoulderLaserTimer > 0),
+      gt5ShieldRushActive: this.charId === 'gt5' && this.pGt5ShieldRushTimer > 0,
+      gt5SlamPhase:
+        this.charId === 'gt5' && this.pGt5SlamTimer > 0
+          ? Math.max(0.01, Math.min(1, (1.6 - this.pGt5SlamTimer) / 1.6))
+          : 0,
     };
   }
 
@@ -6318,8 +7179,14 @@ export class ArenaEngine {
                 ? 1 - this.eJuggMegaDashWindup / 0.45
                 : 0,
       laserWindup: gmanWindup,
-      detainerHeldOrbs: this.enemyId === 'detainer' ? this.eHeldOrbs : undefined,
-      detainerLaserActive: this.enemyId === 'detainer' && this.eDetainerLaserTimer > 0,
+      detainerHeldOrbs: this.enemyId === 'detainer' && !this.eDetainerArmless ? this.eHeldOrbs : undefined,
+      detainerLaserActive: this.enemyId === 'detainer' && !this.eDetainerArmless && this.eDetainerLaserTimer > 0,
+      detainerArmless: this.enemyId === 'detainer' && this.eDetainerArmless,
+      detainerSelfHitSpark:
+        this.enemyId === 'detainer' &&
+        this.eDetainerCutsceneTimer > 0.8 &&
+        this.eDetainerCutsceneTimer <= 2.4,
+      detainerRedEyeLaserActive: this.enemyId === 'detainer' && this.eDetainerRedEyeLaserTimer > 0,
       oldGt4Model: this.oldGt4Model,
       astroBroken,
       astroFallProgress: this.enemyId === 'astroufo' ? this.eAstroFallProgress : 0,
@@ -6366,7 +7233,10 @@ export class ArenaEngine {
   }
 
   private getPlayerCorePos(): { x: number; y: number } {
-    const coreRadius = this.charId === 'upgrade_scientist' ? this.pRadius : this.pRadius * this.pScaleMultiplier;
+    const coreRadius =
+      this.charId === 'upgrade_scientist' || this.charId === 'gt5'
+        ? this.pRadius
+        : this.pRadius * this.pScaleMultiplier;
     return getHeroCoreWorldPos(this.charId, this.px, this.py, coreRadius, this.getPlayerSpriteOpts());
   }
 
@@ -6473,7 +7343,11 @@ export class ArenaEngine {
       }
       if (bestHit) {
         b.hitting = true;
-        if (bestHit.target.enemyId === 'detainer' && !b.uncatchableByDetainer) {
+        if (
+          bestHit.target.enemyId === 'detainer' &&
+          !(bestHit.target.key === 'main' && this.eDetainerArmless) &&
+          !b.uncatchableByDetainer
+        ) {
           const claws =
             bestHit.target.key === 'ally'
               ? getDetainerClawWorldPositions(this.allyEx, this.allyEy, this.allyRadius, this.getAllySpriteOpts())
@@ -6492,6 +7366,27 @@ export class ArenaEngine {
       }
     } else {
       b.hitSummonId = undefined;
+      b.hitArmDroneId = undefined;
+      if (!this.isPvpMode && this.gt5ArmDrones.length > 0 && this.pGt5MissMeTimer <= 0) {
+        let bestArmHit: { x: number; y: number; dist: number; drone: Gt5ArmDrone } | null = null;
+        for (const d of this.gt5ArmDrones) {
+          if (d.hp <= 0) continue;
+          const pt = this.segmentCircleHitPoint(b.x1, b.y1, rawEndX, rawEndY, d.x, d.y, d.radius + 8);
+          if (pt) {
+            const dist = Math.hypot(pt.x - b.x1, pt.y - b.y1);
+            if (!bestArmHit || dist < bestArmHit.dist) {
+              bestArmHit = { x: pt.x, y: pt.y, dist, drone: d };
+            }
+          }
+        }
+        if (bestArmHit) {
+          b.hitting = true;
+          b.hitArmDroneId = bestArmHit.drone.id;
+          b.x2 = bestArmHit.x;
+          b.y2 = bestArmHit.y;
+          return;
+        }
+      }
       if (!this.isPvpMode && this.mafiaSummons.length > 0) {
         let bestSummonHit: { x: number; y: number; dist: number; summon: MafiaSummon } | null = null;
         for (const sm of this.mafiaSummons) {
@@ -6953,7 +7848,7 @@ export class ArenaEngine {
     kby: number,
     color: string,
     isLaser = false,
-    options?: { bypassTimeStop?: boolean; bypassCharm?: boolean; isOrb?: boolean }
+    options?: { bypassTimeStop?: boolean; bypassCharm?: boolean; isOrb?: boolean; isScreen?: boolean }
   ) {
     if (!this.running) return;
     if (!this.isPvpMode && this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') return;
@@ -7081,6 +7976,7 @@ export class ArenaEngine {
         color,
         isLaser,
         isOrb: Boolean(options?.isOrb),
+        isScreen: Boolean(options?.isScreen),
         srcX: this.px,
         srcY: this.py,
       });
@@ -7279,7 +8175,7 @@ export class ArenaEngine {
   }
 
   private isPlayerAbsorbingLasers(): boolean {
-    if (this.activeBossSummonTarget) return false;
+    if (this.activeBossSummonTarget || this.activeBossArmDroneTarget) return false;
     return (
       (this.charId === 'tvman' && this.pTvmanAbsorbTimer > 0) ||
       ((this.charId === 'injured_tvman' || this.charId === 'injured_titan') && this.pInjuredAbsorbActive) ||
@@ -7340,6 +8236,10 @@ export class ArenaEngine {
     isLaser = false
   ) {
     if (!this.running) return;
+    if (this.activeBossArmDroneTarget && !this.isPvpMode) {
+      this.damageGt5ArmDrone(this.activeBossArmDroneTarget, amount, kbx, kby);
+      return;
+    }
     if (this.activeBossSummonTarget && !this.isPvpMode) {
       this.damageMafiaSummon(this.activeBossSummonTarget, amount, kbx, kby, srcX, srcY);
       return;
@@ -7667,6 +8567,21 @@ export class ArenaEngine {
       else if (this.pUscGrabTimer > 0) this.pAttackKind = 'usc_teleport_hands';
       else if (this.pUscLaserActive) this.pAttackKind = 'usc_laser';
       else if (this.pUscReflectActive) this.pAttackKind = 'usc_reflect';
+    } else if (
+      this.charId === 'gt5' &&
+      (this.pGt5LaserActive ||
+        this.pGt5ShieldRushTimer > 0 ||
+        this.pGt5SlamTimer > 0 ||
+        this.pGt5MissMeTimer > 0 ||
+        this.pGt5HeadBlasterBurstLeft > 0)
+    ) {
+      this.pCastAnim = Math.max(this.pCastAnim, 0.58);
+      if (this.pGt5SlamTimer > 0) this.pAttackKind = 'gt5_slam';
+      else if (this.pGt5ShieldRushTimer > 0) this.pAttackKind = 'gt5_shield_bash';
+      else if (this.pGt5MissMeTimer > 0) {
+        this.pAttackKind = this.pGt5MissMeTimer <= 0.65 ? 'gt5_punch' : 'lasers';
+      } else if (this.pGt5LaserActive) this.pAttackKind = 'lasers';
+      else if (this.pGt5HeadBlasterBurstLeft > 0) this.pAttackKind = 'gt5_head_blasters';
     } else if (this.pStompTimer > 0) {
       if (this.pSwing <= 0) this.pAttackKind = 'keyboard';
     } else if (this.pSwing <= 0 && this.pCastAnim <= 0) {
@@ -7759,6 +8674,7 @@ export class ArenaEngine {
         }
       }
 
+      this.pScreenImmunityTextCd = Math.max(0, this.pScreenImmunityTextCd - dt);
       if (this.charId === 'titan') {
         for (let i = 0; i < this.titanNormalCooldowns.length; i++) {
           this.titanNormalCooldowns[i] = Math.max(0, this.titanNormalCooldowns[i] - dt);
@@ -7767,6 +8683,14 @@ export class ArenaEngine {
           this.titanBattleCooldowns[i] = Math.max(0, this.titanBattleCooldowns[i] - dt);
         }
         this.cooldowns = [...(this.pTitanBattleMode ? this.titanBattleCooldowns : this.titanNormalCooldowns)];
+      } else if (this.charId === 'gt5') {
+        for (let i = 0; i < this.gt5NormalCooldowns.length; i++) {
+          this.gt5NormalCooldowns[i] = Math.max(0, this.gt5NormalCooldowns[i] - dt);
+        }
+        for (let i = 0; i < this.gt5BattleCooldowns.length; i++) {
+          this.gt5BattleCooldowns[i] = Math.max(0, this.gt5BattleCooldowns[i] - dt);
+        }
+        this.cooldowns = [...(this.pGt5BattleMode ? this.gt5BattleCooldowns : this.gt5NormalCooldowns)];
       } else {
         for (let i = 0; i < this.cooldowns.length; i++) {
           if (Number.isFinite(this.cooldowns[i])) {
@@ -7782,6 +8706,31 @@ export class ArenaEngine {
     if (!inCutscene && this.mafiaSummons.length > 0) {
       this.updateMafiaSummons(dt);
     }
+    if (!inCutscene && this.pGt5ArmsDetached) {
+      this.updateGt5ArmDrones(dt);
+    }
+
+    const canAggroGt5Arms =
+      !this.isPvpMode &&
+      this.pGt5ArmsDetached &&
+      this.pGt5MissMeTimer <= 0 &&
+      this.gt5ArmDrones.some((d) => d.hp > 0) &&
+      !(this.enemyId === 'watchman' && this.eDoomPhase !== 'combat') &&
+      !(this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene');
+
+    const pickNearestGt5ArmDrone = (): Gt5ArmDrone | null => {
+      let best: Gt5ArmDrone | null = null;
+      let bestDist = Infinity;
+      for (const d of this.gt5ArmDrones) {
+        if (d.hp <= 0) continue;
+        const dist = Math.hypot(d.x - this.ex, d.y - this.ey);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = d;
+        }
+      }
+      return best;
+    };
 
     const canAggroMafiaSummon =
       !this.isPvpMode &&
@@ -7845,8 +8794,31 @@ export class ArenaEngine {
       }
     } else if (this.isCoopMode && this.isCoopHost) {
       this.coopAiRetargetTimer = Math.max(0, this.coopAiRetargetTimer - dt);
-      const summonTarget = canAggroMafiaSummon ? pickNearestMafiaSummon() : null;
-      if (summonTarget) {
+      const armTarget = canAggroGt5Arms ? pickNearestGt5ArmDrone() : null;
+      const summonTarget = !armTarget && canAggroMafiaSummon ? pickNearestMafiaSummon() : null;
+      if (armTarget) {
+        const savedPx = this.px;
+        const savedPy = this.py;
+        const savedPRadius = this.pRadius;
+        const savedPScale = this.pScaleMultiplier;
+        const savedPDash = this.pDashTimer;
+        this.px = armTarget.x;
+        this.py = armTarget.y;
+        this.pRadius = armTarget.radius;
+        this.pScaleMultiplier = 1;
+        this.pDashTimer = 0;
+        this.activeBossArmDroneTarget = armTarget;
+        try {
+          this.updateBoss(dt);
+        } finally {
+          this.px = savedPx;
+          this.py = savedPy;
+          this.pRadius = savedPRadius;
+          this.pScaleMultiplier = savedPScale;
+          this.pDashTimer = savedPDash;
+          this.activeBossArmDroneTarget = null;
+        }
+      } else if (summonTarget) {
         const savedPx = this.px;
         const savedPy = this.py;
         const savedPRadius = this.pRadius;
@@ -7870,7 +8842,15 @@ export class ArenaEngine {
         }
       } else {
         const target = this.pickCoopBossTarget();
-        if (target && target.id !== this.coopMyId) {
+        if (!target) {
+          // All alive players are invisible or downed
+          if (this.eDetainerCutsceneTimer > 0) {
+            this.updateBoss(dt);
+          } else {
+            this.eGeneralStunTimer = Math.max(0, this.eGeneralStunTimer - dt);
+            this.allyGeneralStunTimer = Math.max(0, this.allyGeneralStunTimer - dt);
+          }
+        } else if (target.id !== this.coopMyId) {
           const savedPx = this.px;
           const savedPy = this.py;
           const savedPRadius = this.pRadius;
@@ -7917,8 +8897,31 @@ export class ArenaEngine {
       }
       this.broadcastNewCoopEnemyHazards();
     } else {
-      const summonTarget = canAggroMafiaSummon ? pickNearestMafiaSummon() : null;
-      if (summonTarget) {
+      const armTarget = canAggroGt5Arms ? pickNearestGt5ArmDrone() : null;
+      const summonTarget = !armTarget && canAggroMafiaSummon ? pickNearestMafiaSummon() : null;
+      if (armTarget) {
+        const savedPx = this.px;
+        const savedPy = this.py;
+        const savedPRadius = this.pRadius;
+        const savedPScale = this.pScaleMultiplier;
+        const savedPDash = this.pDashTimer;
+        this.px = armTarget.x;
+        this.py = armTarget.y;
+        this.pRadius = armTarget.radius;
+        this.pScaleMultiplier = 1;
+        this.pDashTimer = 0;
+        this.activeBossArmDroneTarget = armTarget;
+        try {
+          this.updateBoss(dt);
+        } finally {
+          this.px = savedPx;
+          this.py = savedPy;
+          this.pRadius = savedPRadius;
+          this.pScaleMultiplier = savedPScale;
+          this.pDashTimer = savedPDash;
+          this.activeBossArmDroneTarget = null;
+        }
+      } else if (summonTarget) {
         const savedPx = this.px;
         const savedPy = this.py;
         const savedPRadius = this.pRadius;
@@ -8015,6 +9018,13 @@ export class ArenaEngine {
           uscReflectActive: myOpts.upgradeScientistReflectActive,
           uscLaserActive: myOpts.upgradeScientistLaserActive,
           uscGrabActive: myOpts.upgradeScientistGrabActive,
+          gt5BattleMode: myOpts.gt5BattleMode,
+          gt5Invisible: myOpts.gt5Invisible,
+          gt5HideLeftArm: myOpts.gt5HideLeftArm,
+          gt5HideRightArm: myOpts.gt5HideRightArm,
+          gt5LaserActive: myOpts.gt5LaserActive,
+          gt5ShieldRushActive: myOpts.gt5ShieldRushActive,
+          gt5SlamPhase: myOpts.gt5SlamPhase,
         });
       }
 
@@ -8038,6 +9048,10 @@ export class ArenaEngine {
             eDetainerPunchAnim: Number(this.eDetainerPunchAnim.toFixed(2)),
             eDetainerLaserTimer: Number(this.eDetainerLaserTimer.toFixed(2)),
             eDetainerLaserAngle: Number(this.eDetainerLaserAngle.toFixed(3)),
+            eDetainerArmless: this.eDetainerArmless,
+            eDetainerCutsceneTimer: Number(this.eDetainerCutsceneTimer.toFixed(2)),
+            eDetainerRedEyeLaserTimer: Number(this.eDetainerRedEyeLaserTimer.toFixed(2)),
+            eDetainerRedEyeLaserAngle: Number(this.eDetainerRedEyeLaserAngle.toFixed(3)),
             eJuggLaserTimer: Number(this.eJuggLaserTimer.toFixed(2)),
             eJuggEyeLaserAngle: Number(this.eJuggEyeLaserAngle.toFixed(3)),
             eJuggSpinTimer: Number(this.eJuggSpinTimer.toFixed(2)),
@@ -8185,6 +9199,13 @@ export class ArenaEngine {
           uscReflectActive: myOpts.upgradeScientistReflectActive,
           uscLaserActive: myOpts.upgradeScientistLaserActive,
           uscGrabActive: myOpts.upgradeScientistGrabActive,
+          gt5BattleMode: myOpts.gt5BattleMode,
+          gt5Invisible: myOpts.gt5Invisible,
+          gt5HideLeftArm: myOpts.gt5HideLeftArm,
+          gt5HideRightArm: myOpts.gt5HideRightArm,
+          gt5LaserActive: myOpts.gt5LaserActive,
+          gt5ShieldRushActive: myOpts.gt5ShieldRushActive,
+          gt5SlamPhase: myOpts.gt5SlamPhase,
         });
       }
     }
@@ -8680,7 +9701,7 @@ export class ArenaEngine {
       }
       currentSpeed *= 0.15;
     } else {
-      this.pScaleMultiplier = this.charId === 'upgrade_scientist' ? 1.3 : 1;
+      this.pScaleMultiplier = this.charId === 'upgrade_scientist' ? 1.3 : this.charId === 'gt5' ? 1.5 : 1;
     }
 
     if (this.pSoundScreenTimer > 0) {
@@ -8705,7 +9726,7 @@ export class ArenaEngine {
         for (const t of this.getLivingTargets()) {
           const dist = Math.hypot(t.x - this.px, t.y - this.py);
           if (dist <= 400 + t.radius) {
-            this.damageTarget(t.key, 10, 0, 0, '#ffffff');
+            this.damageTarget(t.key, 10, 0, 0, '#ffffff', false, { isScreen: true });
             this.spawnFloatingText(t.x, t.y - 35, '20/s SOUND', '#ffffff');
           }
         }
@@ -8874,7 +9895,7 @@ export class ArenaEngine {
         for (const t of this.getLivingTargets()) {
           const dist = Math.hypot(t.x - this.px, t.y - this.py);
           if (dist <= screenRange + t.radius) {
-            this.damageTarget(t.key, tickDmg, 0, 0, modeCol);
+            this.damageTarget(t.key, tickDmg, 0, 0, modeCol, false, { isScreen: true });
             if (mode === 'red') {
               if (t.key === 'ally') this.pTvmanScreenFreezeAllyTimer = Math.max(this.pTvmanScreenFreezeAllyTimer, 0.32);
               else this.pTvmanScreenFreezeMainTimer = Math.max(this.pTvmanScreenFreezeMainTimer, 0.32);
@@ -10030,6 +11051,359 @@ export class ArenaEngine {
       }
     }
 
+    if (this.charId === 'gt5') {
+      this.pGt5MissMeBannerTimer = Math.max(0, this.pGt5MissMeBannerTimer - dt);
+      this.pGt5MissMeShoulderLaserTimer = Math.max(0, this.pGt5MissMeShoulderLaserTimer - dt);
+      this.pGt5MissMeArmLaserTimer = Math.max(0, this.pGt5MissMeArmLaserTimer - dt);
+
+      // Head Blasters burst (10 pairs × 2 = 20 orange orbs)
+      if (this.pGt5HeadBlasterBurstLeft > 0) {
+        this.pGt5HeadBlasterBurstTick -= dt;
+        while (this.pGt5HeadBlasterBurstLeft > 0 && this.pGt5HeadBlasterBurstTick <= 0) {
+          this.pGt5HeadBlasterBurstTick += 0.045;
+          this.pGt5HeadBlasterBurstLeft--;
+          this.fireGt5HeadBlasterPair(this.pGt5HeadBlasterAngle, nearest);
+        }
+      }
+
+      // Sustained Lasers (-45% Normal / -25% Battle)
+      if (this.pGt5LaserActive) {
+        this.pGt5LaserTimer -= dt;
+        this.pGt5LaserSfxTimer -= dt;
+        currentSpeed *= this.pGt5LaserMode === 'normal' ? 0.55 : 0.75;
+        if (this.pGt5LaserSfxTimer <= 0) {
+          this.pGt5LaserSfxTimer = 0.65;
+          this.sfx.laser(0.95);
+        }
+        if (this.pGt5LaserTimer <= 0) {
+          this.stopGt5Lasers(true);
+        }
+      }
+
+      // Invisibility timer & subtle ghostly shimmer particles
+      if (this.pGt5InvisibleTimer > 0) {
+        this.pGt5InvisibleTimer -= dt;
+        if (Math.random() < 0.25) {
+          this.addParticle({
+            x: this.px + (Math.random() - 0.5) * this.getPlayerHitRadius() * 1.1,
+            y: this.py + (Math.random() - 0.5) * this.getPlayerHitRadius() * 1.1,
+            vx: (Math.random() - 0.5) * 28,
+            vy: -18 - Math.random() * 24,
+            size: 3.5,
+            color: 'rgba(226, 232, 240, 0.55)',
+            life: 0.26,
+            maxLife: 0.26,
+          });
+        }
+        if (this.pGt5InvisibleTimer <= 0) {
+          this.stopGt5Invisibility(true);
+        }
+      }
+
+      // Battle Mode Shield Rush (980 px/s, 100 damage)
+      if (this.pGt5ShieldRushTimer > 0) {
+        this.pGt5ShieldRushTimer = Math.max(0, this.pGt5ShieldRushTimer - dt);
+        this.pAngle = this.pGt5ShieldRushAngle;
+        this.px += Math.cos(this.pGt5ShieldRushAngle) * 980 * dt;
+        this.py += Math.sin(this.pGt5ShieldRushAngle) * 980 * dt;
+        mx = 0;
+        my = 0;
+        currentSpeed = 0;
+        if (Math.random() < 0.8) {
+          this.afterimages.push({
+            kind: 'hero',
+            x: this.px,
+            y: this.py,
+            angle: this.pAngle,
+            life: 0.16,
+            maxLife: 0.16,
+          });
+        }
+        if (Math.random() < 0.75) {
+          this.addParticle({
+            x: this.px + (Math.random() - 0.5) * 32,
+            y: this.py + (Math.random() - 0.5) * 32,
+            vx: -Math.cos(this.pGt5ShieldRushAngle) * 140 + (Math.random() - 0.5) * 45,
+            vy: -Math.sin(this.pGt5ShieldRushAngle) * 140 + (Math.random() - 0.5) * 45,
+            size: 5.5,
+            color: Math.random() > 0.35 ? '#fbbf24' : '#fde047',
+            life: 0.22,
+            maxLife: 0.22,
+          });
+        }
+        for (const t of this.getLivingTargets()) {
+          if (
+            !this.pGt5ShieldRushHitKeys.has(t.key) &&
+            Math.hypot(t.x - this.px, t.y - this.py) <= this.getPlayerHitRadius() + t.radius + 36
+          ) {
+            this.pGt5ShieldRushHitKeys.add(t.key);
+            this.sfx.hammerHit();
+            this.screenShake = Math.min(16, this.screenShake + 8);
+            this.shockwaves.push({
+              x: t.x,
+              y: t.y,
+              radius: 18,
+              maxRadius: 145,
+              color: '#fbbf24',
+              life: 0.28,
+              maxLife: 0.28,
+            });
+            this.spawnBurst(t.x, t.y, '#fbbf24', 16);
+            this.damageTarget(
+              t.key,
+              200,
+              Math.cos(this.pGt5ShieldRushAngle) * 520,
+              Math.sin(this.pGt5ShieldRushAngle) * 520,
+              '#fbbf24'
+            );
+            this.spawnFloatingText(t.x, t.y - t.radius - 20, '🛡️ ЩИТ РАШ -200!', '#fbbf24', true);
+          }
+        }
+      }
+
+      // Battle Mode Ground Slam (200 grab + 400 finisher)
+      if (this.pGt5SlamTimer > 0) {
+        this.pGt5SlamTimer = Math.max(0, this.pGt5SlamTimer - dt);
+        const elapsed = 1.6 - this.pGt5SlamTimer;
+        mx = 0;
+        my = 0;
+        currentSpeed = 0;
+        this.pvx = 0;
+        this.pvy = 0;
+        this.pAttackKind = 'gt5_slam';
+        this.pCastAnim = 0.8;
+
+        const targets = this.getLivingTargets();
+        const target =
+          (this.pGt5SlamTargetKey ? targets.find((t) => t.key === this.pGt5SlamTargetKey) : undefined) ?? targets[0];
+        if (target) {
+          const grabDist = target.radius + this.getPlayerHitRadius() + 26;
+          const tx = Math.max(
+            target.radius + 28,
+            Math.min(ARENA_W - target.radius - 28, this.px + Math.cos(this.pGt5SlamAngle) * grabDist)
+          );
+          const ty = Math.max(
+            target.radius + 28,
+            Math.min(ARENA_H - target.radius - 28, this.py + Math.sin(this.pGt5SlamAngle) * grabDist)
+          );
+          if (!this.isPvpMode) {
+            if (target.key === 'ally') {
+              this.allyEx = tx;
+              this.allyEy = ty;
+              this.allyVx = 0;
+              this.allyVy = 0;
+              this.allyGeneralStunTimer = Math.max(this.allyGeneralStunTimer, 0.25);
+            } else if (target.key === 'main') {
+              this.ex = tx;
+              this.ey = ty;
+              this.evx = 0;
+              this.evy = 0;
+              this.eGeneralStunTimer = Math.max(this.eGeneralStunTimer, 0.25);
+            }
+          }
+          this.pAngle = Math.atan2(target.y - this.py, target.x - this.px);
+
+          if (elapsed >= 0.55 && !this.pGt5SlamHit1) {
+            this.pGt5SlamHit1 = true;
+            this.sfx.hammerHit();
+            this.screenShake = Math.min(18, this.screenShake + 10);
+            this.shockwaves.push({
+              x: target.x,
+              y: target.y,
+              radius: 18,
+              maxRadius: 175,
+              color: '#f97316',
+              life: 0.34,
+              maxLife: 0.34,
+            });
+            this.spawnBurst(target.x, target.y, '#f97316', 18);
+            this.damageTarget(target.key, 200, 0, 0, '#f97316');
+            this.spawnFloatingText(target.x, target.y - target.radius - 24, '💥 ВБИТ В ЗЕМЛЮ -200!', '#fb923c', true);
+          }
+
+          if (elapsed >= 1.32 && !this.pGt5SlamHit2) {
+            this.pGt5SlamHit2 = true;
+            this.sfx.hammerHit();
+            this.sfx.explosion(0.38);
+            this.screenShake = Math.min(20, this.screenShake + 14);
+            this.shockwaves.push({
+              x: target.x,
+              y: target.y,
+              radius: 22,
+              maxRadius: 245,
+              color: '#ef4444',
+              life: 0.42,
+              maxLife: 0.42,
+            });
+            this.shockwaves.push({
+              x: target.x,
+              y: target.y,
+              radius: 16,
+              maxRadius: 165,
+              color: '#fde047',
+              life: 0.32,
+              maxLife: 0.32,
+            });
+            this.spawnBurst(target.x, target.y, '#ef4444', 24);
+            this.damageTarget(
+              target.key,
+              400,
+              Math.cos(this.pGt5SlamAngle) * 580,
+              Math.sin(this.pGt5SlamAngle) * 580,
+              '#ef4444'
+            );
+            this.spawnFloatingText(target.x, target.y - target.radius - 32, '💥 ДОБИВАНИЕ -400!', '#ef4444', true);
+          }
+        }
+        if (this.pGt5SlamTimer <= 0) {
+          this.pGt5SlamTargetKey = null;
+        }
+      }
+
+      // 6-stage behind-the-back finisher (4.2s)
+      if (this.pGt5MissMeTimer > 0) {
+        this.pGt5MissMeTimer = Math.max(0, this.pGt5MissMeTimer - dt);
+        const elapsed = 4.2 - this.pGt5MissMeTimer;
+        mx = 0;
+        my = 0;
+        currentSpeed = 0;
+        this.pvx = 0;
+        this.pvy = 0;
+        this.pDashTimer = 0;
+
+        const targets = this.getLivingTargets();
+        const target =
+          (this.pGt5MissMeTargetKey ? targets.find((t) => t.key === this.pGt5MissMeTargetKey) : undefined) ?? targets[0];
+        if (target) {
+          this.pAngle = Math.atan2(target.y - this.py, target.x - this.px);
+          if (!this.isPvpMode) {
+            if (target.key === 'ally') this.allyGeneralStunTimer = Math.max(this.allyGeneralStunTimer, 0.25);
+            else if (target.key === 'main') this.eGeneralStunTimer = Math.max(this.eGeneralStunTimer, 0.25);
+          }
+        }
+
+        if (elapsed >= 0.75 && this.pGt5MissMeStage === 1) {
+          this.pGt5MissMeStage = 2;
+          this.pGt5MissMeShoulderLaserTimer = 0.55;
+          this.pAttackKind = 'lasers';
+          this.pCastAnim = 1;
+          this.sfx.laser(0.65);
+          if (target) {
+            this.damageTarget(target.key, 200, 0, 0, '#fde047', true);
+            this.spawnBurst(target.x, target.y, '#fde047', 16);
+            this.spawnFloatingText(target.x, target.y - target.radius - 22, '⚡ -200', '#fde047', true);
+          }
+        } else if (elapsed >= 1.45 && this.pGt5MissMeStage === 2) {
+          this.pGt5MissMeStage = 3;
+          if (target && !this.isPvpMode) {
+            const faceAng = Math.atan2(this.py - target.y, this.px - target.x);
+            if (target.key === 'ally') this.allyAngle = faceAng;
+            else this.eAngle = faceAng;
+          }
+        } else if (elapsed >= 2.15 && this.pGt5MissMeStage === 3) {
+          this.pGt5MissMeStage = 4;
+          this.pGt5MissMeArmLaserTimer = 0.55;
+          this.sfx.laser(0.65);
+          if (target) {
+            if (this.gt5ArmDrones.length === 0) {
+              this.pGt5ArmsDetached = true;
+              this.gt5ArmDrones = (['left', 'right'] as const).map((side) => ({
+                id: this.nextGt5ArmDroneId++,
+                side,
+                x: this.px,
+                y: this.py,
+                vx: 0,
+                vy: 0,
+                hp: 70,
+                maxHp: 70,
+                radius: 26,
+                angle: this.pAngle,
+                hitFlash: 0,
+                laserTick: 0,
+                laserSfx: 0,
+                firing: true,
+                aimX: target.x,
+                aimY: target.y,
+              }));
+            }
+            const awayFromPlayer = Math.atan2(target.y - this.py, target.x - this.px);
+            const armDist = target.radius + 92;
+            this.gt5ArmDrones.forEach((d, idx) => {
+              const sideSpread = idx === 0 ? -0.45 : 0.45;
+              d.x = Math.max(40, Math.min(ARENA_W - 40, target.x + Math.cos(awayFromPlayer + sideSpread) * armDist));
+              d.y = Math.max(40, Math.min(ARENA_H - 40, target.y + Math.sin(awayFromPlayer + sideSpread) * armDist));
+              d.angle = Math.atan2(target.y - d.y, target.x - d.x);
+              d.firing = true;
+              d.aimX = target.x;
+              d.aimY = target.y;
+            });
+            this.damageTarget(target.key, 200, 0, 0, '#fb923c', true);
+            this.spawnBurst(target.x, target.y, '#fde047', 16);
+            this.spawnFloatingText(target.x, target.y - target.radius - 22, '🦾 РУКИ СЗАДИ -200!', '#fb923c', true);
+          }
+        } else if (elapsed >= 3.05 && this.pGt5MissMeStage === 4) {
+          this.pGt5MissMeStage = 5;
+          this.pGt5ArmsDetached = false;
+          this.gt5ArmDrones = [];
+          this.pGt5ArmTimer = 0;
+          this.activeBossArmDroneTarget = null;
+          this.gt5NormalCooldowns[5] = 20.0;
+          if (!this.pGt5BattleMode) this.cooldowns = [...this.gt5NormalCooldowns];
+          this.sfx.shield();
+          this.spawnBurst(this.px, this.py, '#fbbf24', 14);
+        } else if (elapsed >= 3.65 && this.pGt5MissMeStage === 5) {
+          this.pGt5MissMeStage = 6;
+          this.pAttackKind = 'gt5_punch';
+          this.pSwing = 1;
+          this.sfx.hammerHit();
+          this.sfx.explosion(0.45);
+          this.screenShake = Math.min(20, this.screenShake + 15);
+          if (target) {
+            const punchAng = Math.atan2(target.y - this.py, target.x - this.px);
+            this.slashes.push({
+              x: target.x - Math.cos(punchAng) * 28,
+              y: target.y - Math.sin(punchAng) * 28,
+              angle: punchAng,
+              radius: 135,
+              color: '#ef4444',
+              isSmash: true,
+              life: 0.28,
+              maxLife: 0.28,
+            });
+            this.shockwaves.push({
+              x: target.x,
+              y: target.y,
+              radius: 24,
+              maxRadius: 280,
+              color: '#ef4444',
+              life: 0.45,
+              maxLife: 0.45,
+            });
+            this.spawnBurst(target.x, target.y, '#ef4444', 28);
+            this.damageTarget(
+              target.key,
+              700,
+              Math.cos(punchAng) * 820,
+              Math.sin(punchAng) * 820,
+              '#ef4444'
+            );
+            this.spawnFloatingText(target.x, target.y - target.radius - 28, '💥 -700!', '#ef4444', true);
+          }
+        }
+
+        if (this.pGt5MissMeTimer <= 0) {
+          this.pGt5MissMeTargetKey = null;
+          this.pGt5MissMeStage = 0;
+          this.pGt5ArmsDetached = false;
+          this.gt5ArmDrones = [];
+          this.pGt5ArmTimer = 0;
+          this.activeBossArmDroneTarget = null;
+          this.gt5NormalCooldowns[5] = Math.max(this.gt5NormalCooldowns[5], 20.0);
+          if (!this.pGt5BattleMode) this.cooldowns = [...this.gt5NormalCooldowns];
+        }
+      }
+    }
+
     if (this.isDoomPlayerLocked()) {
       mx = 0;
       my = 0;
@@ -10309,6 +11683,136 @@ export class ArenaEngine {
         });
       }
       dt = 0;
+    }
+
+    // Astro Deteiner armless cutscene (after G-T 5.0 Core Shot)
+    if (this.enemyId === 'detainer' && this.eDetainerCutsceneTimer > 0) {
+      this.eDetainerCutsceneTimer = Math.max(0, this.eDetainerCutsceneTimer - rawDt);
+      this.evx = 0;
+      this.evy = 0;
+      this.eDetainerLaserTimer = 0;
+      this.eDetainerLaserWindup = 0;
+      this.eHeldOrbs = [];
+
+      if (Math.random() < 0.72) {
+        const claws = getDetainerClawWorldPositions(this.ex, this.ey, this.eRadius, this.getEnemySpriteOpts());
+        const c = claws[Math.floor(Math.random() * claws.length)] ?? { x: this.ex, y: this.ey };
+        this.addParticle({
+          x: c.x + (Math.random() - 0.5) * 18,
+          y: c.y + (Math.random() - 0.5) * 18,
+          vx: (Math.random() - 0.5) * 110,
+          vy: (Math.random() - 0.5) * 110,
+          size: 4.5 + Math.random() * 2.5,
+          color: Math.random() > 0.45 ? '#c084fc' : '#facc15',
+          life: 0.24,
+          maxLife: 0.24,
+        });
+      }
+
+      if (this.eDetainerCutsceneTimer > 0.8 && this.eDetainerCutsceneTimer <= 2.4) {
+        this.eDetainerSelfPunchTick -= rawDt;
+        if (this.eDetainerSelfPunchTick <= 0) {
+          this.eDetainerSelfPunchTick = 0.36;
+          this.eDetainerPunchAnim = 1.0;
+          this.eHitFlash = 0.14;
+          this.sfx.punch();
+          this.screenShake = Math.min(14, this.screenShake + 5);
+          this.spawnBurst(this.ex, this.ey - this.eRadius * 0.25, '#c084fc', 10);
+          this.spawnBurst(this.ex, this.ey - this.eRadius * 0.25, '#facc15', 8);
+        }
+      }
+
+      if (this.eDetainerCutsceneTimer <= 0.8 && !this.eDetainerArmless) {
+        this.sfx.explosion(0.55);
+        this.screenShake = Math.min(20, this.screenShake + 15);
+        this.shockwaves.push({
+          x: this.ex,
+          y: this.ey,
+          radius: 24,
+          maxRadius: 230,
+          color: '#c084fc',
+          life: 0.45,
+          maxLife: 0.45,
+        });
+        this.shockwaves.push({
+          x: this.ex,
+          y: this.ey,
+          radius: 18,
+          maxRadius: 170,
+          color: '#facc15',
+          life: 0.35,
+          maxLife: 0.35,
+        });
+        this.spawnBurst(this.ex, this.ey, '#c084fc', 26);
+        this.spawnBurst(this.ex, this.ey, '#fb923c', 22);
+        this.eDetainerArmless = true;
+        this.eHp = Math.min(this.eHp, Math.round(400 * this.coopBossHpMult));
+        this.eDetainerRedEyeLaserCd = 1.5;
+        this.eDetainerCutsceneTimer = 0;
+        this.spawnFloatingText(this.ex, this.ey - this.eRadius - 24, '💥 РУКИ УНИЧТОЖЕНЫ! (400 ХП)', '#f87171', true);
+      }
+      return;
+    }
+
+    if (this.eGeneralStunTimer > 0 && dt > 0) {
+      this.eGeneralStunTimer = Math.max(0, this.eGeneralStunTimer - dt);
+      const damp = Math.pow(0.002, dt);
+      this.evx *= damp;
+      this.evy *= damp;
+      this.ex += this.evx * dt;
+      this.ey += this.evy * dt;
+      const bpad = this.eRadius + 24;
+      this.ex = Math.max(bpad, Math.min(ARENA_W - bpad, this.ex));
+      this.ey = Math.max(bpad, Math.min(ARENA_H - bpad, this.ey));
+      if (Math.random() < 0.35) {
+        this.addParticle({
+          x: this.ex + (Math.random() - 0.5) * this.eRadius,
+          y: this.ey - this.eRadius * 0.7 + (Math.random() - 0.5) * 16,
+          vx: (Math.random() - 0.5) * 50,
+          vy: -30 - Math.random() * 35,
+          size: 4.5,
+          color: Math.random() > 0.4 ? '#facc15' : '#c084fc',
+          life: 0.24,
+          maxLife: 0.24,
+        });
+      }
+      return;
+    }
+
+    if (
+      dt > 0 &&
+      !this.isPvpMode &&
+      !this.isCoopMode &&
+      !this.activeBossSummonTarget &&
+      !this.activeBossArmDroneTarget &&
+      this.charId === 'gt5' &&
+      this.pGt5InvisibleTimer > 0 &&
+      this.eCharmedTimer <= 0
+    ) {
+      this.eDetainerLaserTimer = 0;
+      this.eDetainerLaserWindup = 0;
+      this.eDetainerRedEyeLaserTimer = 0;
+      this.eJuggLaserTimer = 0;
+      this.eJuggMegaDashWindup = 0;
+      this.eJuggMegaDashActive = false;
+      this.eJuggRamWindup = 0;
+      this.eJuggRamTimer = 0;
+      this.eAstroLaserTimer = 0;
+      this.eAstroRedLaserWindup = 0;
+      this.eAstroComboWindup = 0;
+      this.eAstroComboDashTimer = 0;
+      this.eChargeWindup = 0;
+      this.eVomitWindup = 0;
+      this.eVomitSprayTimer = 0;
+      const damp = Math.pow(0.002, dt);
+      this.evx *= damp;
+      this.evy *= damp;
+      this.ex += this.evx * dt;
+      this.ey += this.evy * dt;
+      const bpad = this.eRadius + 24;
+      this.ex = Math.max(bpad, Math.min(ARENA_W - bpad, this.ex));
+      this.ey = Math.max(bpad, Math.min(ARENA_H - bpad, this.ey));
+      return;
     }
 
     // Charmed enemy (Green Blaster 10s ally): attacks opposing non-charmed enemy, never damages player
@@ -10733,124 +12237,173 @@ export class ArenaEngine {
       }
       this.eSawCd = Math.max(0, this.eSawCd - dt);
     } else if (this.enemyId === 'detainer') {
-      // Astro Deteiner: ultra-fast pursuer, 40-dmg melee claw (1.5s CD), 5s 30-DPS laser (10s CD), catches 3 orbs & heals on lasers
-      this.eAngle = angleToPlayer;
-      this.eDetainerLaserCd -= dt;
-
-      if (this.eDetainerLaserWindup > 0) {
-        this.eDetainerLaserWindup -= dt;
-        const speedScale = 0.5;
-        this.ex += (Math.cos(angleToPlayer) * bossMoveSpeed * speedScale + this.evx) * dt;
-        this.ey += (Math.sin(angleToPlayer) * bossMoveSpeed * speedScale + this.evy) * dt;
-        if (this.eDetainerLaserWindup <= 0) {
-          this.eDetainerLaserTimer = 5.0;
-          this.eDetainerLaserTick = 0;
-          this.eDetainerLaserCd = 10.0;
-          this.eCastAnim = 1;
-          this.sfx.laser(5.0);
-        }
-      } else if (this.eDetainerLaserTimer > 0) {
-        this.eDetainerLaserTimer -= dt;
-        this.eDetainerLaserTick -= dt;
-
-        // Smoothly track player during the 5s laser sweep
-        const angDiff = Math.atan2(
-          Math.sin(angleToPlayer - this.eDetainerLaserAngle),
-          Math.cos(angleToPlayer - this.eDetainerLaserAngle)
-        );
-        this.eDetainerLaserAngle += Math.sign(angDiff) * Math.min(Math.abs(angDiff), dt * 1.3);
-
-        const speedScale = 0.48;
-        this.ex += (Math.cos(angleToPlayer) * bossMoveSpeed * speedScale + this.evx) * dt;
-        this.ey += (Math.sin(angleToPlayer) * bossMoveSpeed * speedScale + this.evy) * dt;
-
-        if (this.eDetainerLaserTick <= 0) {
-          this.eDetainerLaserTick = 0.2; // 6 dmg * 5 ticks/sec = exact 30 DPS
-          const lx1 = this.ex + Math.cos(this.eDetainerLaserAngle) * 24;
-          const ly1 = this.ey + Math.sin(this.eDetainerLaserAngle) * 24;
-          const lx2 = this.ex + Math.cos(this.eDetainerLaserAngle) * 1050;
-          const ly2 = this.ey + Math.sin(this.eDetainerLaserAngle) * 1050;
-          if (this.segmentCircleHit(lx1, ly1, lx2, ly2, this.px, this.py, this.pRadius + 10)) {
-            if (this.isPlayerAbsorbingLasers()) {
-              this.healTvmanFromLaser(5);
-            } else {
-              this.damagePlayer(6, 0, 0, this.ex, this.ey, true);
-            }
-          }
-        }
-      } else {
-        const moveScale = dist > this.pRadius + this.eRadius + 16 ? 1 : 0.25;
+      if (this.eDetainerArmless) {
+        this.eAngle = angleToPlayer;
+        this.eDetainerLaserTimer = 0;
+        this.eDetainerLaserWindup = 0;
+        this.eHeldOrbs = [];
+        const moveScale = dist > this.pRadius + this.eRadius + 26 ? 0.85 : 0.2;
         this.ex += (Math.cos(angleToPlayer) * bossMoveSpeed * moveScale + this.evx) * dt;
         this.ey += (Math.sin(angleToPlayer) * bossMoveSpeed * moveScale + this.evy) * dt;
 
-        this.eDetainerTrailTimer -= dt;
-        if (moveScale > 0.5 && this.eDetainerTrailTimer <= 0) {
-          this.eDetainerTrailTimer = 0.11;
-          this.afterimages.push({
-            kind: 'enemy',
-            x: this.ex,
-            y: this.ey,
-            angle: this.eAngle,
-            life: 0.14,
-            maxLife: 0.14,
-          });
+        this.eDetainerRedEyeLaserCd = Math.max(0, this.eDetainerRedEyeLaserCd - dt);
+        if (this.eDetainerRedEyeLaserTimer > 0) {
+          this.eDetainerRedEyeLaserTimer = Math.max(0, this.eDetainerRedEyeLaserTimer - dt);
+          this.eDetainerRedEyeLaserTick -= dt;
+          const angDiff = Math.atan2(
+            Math.sin(angleToPlayer - this.eDetainerRedEyeLaserAngle),
+            Math.cos(angleToPlayer - this.eDetainerRedEyeLaserAngle)
+          );
+          this.eDetainerRedEyeLaserAngle += Math.sign(angDiff) * Math.min(Math.abs(angDiff), dt * 1.6);
+
+          if (this.eDetainerRedEyeLaserTick <= 0) {
+            this.eDetainerRedEyeLaserTick = 0.1; // 2 dmg / 0.1s
+            const eyes = getDetainerEyeWorldPositions(this.ex, this.ey, this.eRadius, this.getEnemySpriteOpts());
+            let hit = false;
+            for (const eye of eyes) {
+              const lx2 = eye.x + Math.cos(this.eDetainerRedEyeLaserAngle) * 1050;
+              const ly2 = eye.y + Math.sin(this.eDetainerRedEyeLaserAngle) * 1050;
+              if (this.segmentCircleHit(eye.x, eye.y, lx2, ly2, this.px, this.py, this.getPlayerHitRadius() + 10)) {
+                hit = true;
+                break;
+              }
+            }
+            if (hit) {
+              if (this.isPlayerAbsorbingLasers()) {
+                this.healTvmanFromLaser(2);
+              } else {
+                this.damagePlayer(2, 0, 0, this.ex, this.ey, true);
+              }
+            }
+          }
+        } else if (this.eDetainerRedEyeLaserCd <= 0) {
+          this.eDetainerRedEyeLaserCd = 25.0;
+          this.eDetainerRedEyeLaserTimer = 4.5;
+          this.eDetainerRedEyeLaserTick = 0;
+          this.eDetainerRedEyeLaserAngle = angleToPlayer;
+          this.sfx.laser(4.5);
+          this.spawnFloatingText(this.ex, this.ey - this.eRadius - 20, '🔴 КРАСНЫЕ ЛАЗЕРЫ ГЛАЗ!', '#ef4444', true);
         }
+      } else {
+        // Astro Deteiner: ultra-fast pursuer, 40-dmg melee claw (1.5s CD), 5s 30-DPS laser (10s CD), catches 3 orbs & heals on lasers
+        this.eAngle = angleToPlayer;
+        this.eDetainerLaserCd -= dt;
 
-        if (this.eDetainerLaserCd <= 0) {
-          this.eDetainerLaserWindup = 0.55;
-          this.eDetainerLaserAngle = angleToPlayer;
-          this.spawnFloatingText(this.ex, this.ey - this.eRadius - 18, 'АСТРО ЛАЗЕР!', '#facc15', true);
-        }
-      }
+        if (this.eDetainerLaserWindup > 0) {
+          this.eDetainerLaserWindup -= dt;
+          const speedScale = 0.5;
+          this.ex += (Math.cos(angleToPlayer) * bossMoveSpeed * speedScale + this.evx) * dt;
+          this.ey += (Math.sin(angleToPlayer) * bossMoveSpeed * speedScale + this.evy) * dt;
+          if (this.eDetainerLaserWindup <= 0) {
+            this.eDetainerLaserTimer = 5.0;
+            this.eDetainerLaserTick = 0;
+            this.eDetainerLaserCd = 10.0;
+            this.eCastAnim = 1;
+            this.sfx.laser(5.0);
+          }
+        } else if (this.eDetainerLaserTimer > 0) {
+          this.eDetainerLaserTimer -= dt;
+          this.eDetainerLaserTick -= dt;
 
-      // Close-range 40-dmg claw strike (max once per 1.5s)
-      if (this.eDetainerPunchCd <= 0 && dist <= this.pRadius + this.eRadius + 52) {
-        this.eDetainerPunchCd = 1.5;
-        this.eDetainerPunchAnim = 1.0;
-        this.sfx.punch();
-        this.slashes.push({
-          x: this.ex + Math.cos(angleToPlayer) * 40,
-          y: this.ey + Math.sin(angleToPlayer) * 40,
-          angle: angleToPlayer,
-          radius: 96,
-          color: '#fb923c',
-          isSmash: false,
-          life: 0.2,
-          maxLife: 0.2,
-        });
-        this.damagePlayer(40, Math.cos(angleToPlayer) * 440, Math.sin(angleToPlayer) * 440);
-      }
+          // Smoothly track player during the 5s laser sweep
+          const angDiff = Math.atan2(
+            Math.sin(angleToPlayer - this.eDetainerLaserAngle),
+            Math.cos(angleToPlayer - this.eDetainerLaserAngle)
+          );
+          this.eDetainerLaserAngle += Math.sign(angDiff) * Math.min(Math.abs(angDiff), dt * 1.3);
 
-      // Caught orbs: if no new orb received for 2 seconds, throw all held orbs back!
-      if (this.eHeldOrbs.length > 0) {
-        this.eOrbHoldTimer -= dt;
-        if (this.eOrbHoldTimer <= 0) {
-          this.eCastAnim = 1;
-          this.sfx.orb();
-          const count = this.eHeldOrbs.length;
-          const claws = getDetainerClawWorldPositions(this.ex, this.ey, this.eRadius, this.getEnemySpriteOpts());
-          for (let i = 0; i < count; i++) {
-            const held = this.eHeldOrbs[i];
-            const spread = (i - (count - 1) / 2) * 0.16;
-            const throwAngle = angleToPlayer + spread;
-            const origin = claws[held.slot] ?? claws[0];
-            this.projectiles.push({
-              fromPlayer: false,
-              x: origin.x,
-              y: origin.y,
-              vx: Math.cos(throwAngle) * 640,
-              vy: Math.sin(throwAngle) * 640,
-              radius: Math.max(13, held.radius),
-              damage: held.damage,
-              knockback: 180,
-              color: '#fb923c',
-              coreColor: '#fef08a',
-              life: 2.5,
-              kind: 'orb',
+          const speedScale = 0.48;
+          this.ex += (Math.cos(angleToPlayer) * bossMoveSpeed * speedScale + this.evx) * dt;
+          this.ey += (Math.sin(angleToPlayer) * bossMoveSpeed * speedScale + this.evy) * dt;
+
+          if (this.eDetainerLaserTick <= 0) {
+            this.eDetainerLaserTick = 0.2; // 6 dmg * 5 ticks/sec = exact 30 DPS
+            const lx1 = this.ex + Math.cos(this.eDetainerLaserAngle) * 24;
+            const ly1 = this.ey + Math.sin(this.eDetainerLaserAngle) * 24;
+            const lx2 = this.ex + Math.cos(this.eDetainerLaserAngle) * 1050;
+            const ly2 = this.ey + Math.sin(this.eDetainerLaserAngle) * 1050;
+            if (this.segmentCircleHit(lx1, ly1, lx2, ly2, this.px, this.py, this.pRadius + 10)) {
+              if (this.isPlayerAbsorbingLasers()) {
+                this.healTvmanFromLaser(5);
+              } else {
+                this.damagePlayer(6, 0, 0, this.ex, this.ey, true);
+              }
+            }
+          }
+        } else {
+          const moveScale = dist > this.pRadius + this.eRadius + 16 ? 1 : 0.25;
+          this.ex += (Math.cos(angleToPlayer) * bossMoveSpeed * moveScale + this.evx) * dt;
+          this.ey += (Math.sin(angleToPlayer) * bossMoveSpeed * moveScale + this.evy) * dt;
+
+          this.eDetainerTrailTimer -= dt;
+          if (moveScale > 0.5 && this.eDetainerTrailTimer <= 0) {
+            this.eDetainerTrailTimer = 0.11;
+            this.afterimages.push({
+              kind: 'enemy',
+              x: this.ex,
+              y: this.ey,
+              angle: this.eAngle,
+              life: 0.14,
+              maxLife: 0.14,
             });
           }
-          this.spawnFloatingText(this.ex, this.ey - this.eRadius - 18, 'ВОЗВРАТ ОРБОВ!', '#fb923c', true);
-          this.eHeldOrbs = [];
+
+          if (this.eDetainerLaserCd <= 0) {
+            this.eDetainerLaserWindup = 0.55;
+            this.eDetainerLaserAngle = angleToPlayer;
+            this.spawnFloatingText(this.ex, this.ey - this.eRadius - 18, 'АСТРО ЛАЗЕР!', '#facc15', true);
+          }
+        }
+
+        // Close-range 40-dmg claw strike (max once per 1.5s)
+        if (this.eDetainerPunchCd <= 0 && dist <= this.pRadius + this.eRadius + 52) {
+          this.eDetainerPunchCd = 1.5;
+          this.eDetainerPunchAnim = 1.0;
+          this.sfx.punch();
+          this.slashes.push({
+            x: this.ex + Math.cos(angleToPlayer) * 40,
+            y: this.ey + Math.sin(angleToPlayer) * 40,
+            angle: angleToPlayer,
+            radius: 96,
+            color: '#fb923c',
+            isSmash: false,
+            life: 0.2,
+            maxLife: 0.2,
+          });
+          this.damagePlayer(40, Math.cos(angleToPlayer) * 440, Math.sin(angleToPlayer) * 440);
+        }
+
+        // Caught orbs: if no new orb received for 2 seconds, throw all held orbs back!
+        if (this.eHeldOrbs.length > 0) {
+          this.eOrbHoldTimer -= dt;
+          if (this.eOrbHoldTimer <= 0) {
+            this.eCastAnim = 1;
+            this.sfx.orb();
+            const count = this.eHeldOrbs.length;
+            const claws = getDetainerClawWorldPositions(this.ex, this.ey, this.eRadius, this.getEnemySpriteOpts());
+            for (let i = 0; i < count; i++) {
+              const held = this.eHeldOrbs[i];
+              const spread = (i - (count - 1) / 2) * 0.16;
+              const throwAngle = angleToPlayer + spread;
+              const origin = claws[held.slot] ?? claws[0];
+              this.projectiles.push({
+                fromPlayer: false,
+                x: origin.x,
+                y: origin.y,
+                vx: Math.cos(throwAngle) * 640,
+                vy: Math.sin(throwAngle) * 640,
+                radius: Math.max(13, held.radius),
+                damage: held.damage,
+                knockback: 180,
+                color: '#fb923c',
+                coreColor: '#fef08a',
+                life: 2.5,
+                kind: 'orb',
+              });
+            }
+            this.spawnFloatingText(this.ex, this.ey - this.eRadius - 18, 'ВОЗВРАТ ОРБОВ!', '#fb923c', true);
+            this.eHeldOrbs = [];
+          }
         }
       }
     } else if (this.enemyId === 'astrojuggernaut') {
@@ -11550,6 +13103,54 @@ export class ArenaEngine {
         });
       }
       dt = 0;
+    }
+
+    if (this.allyGeneralStunTimer > 0 && dt > 0) {
+      this.allyGeneralStunTimer = Math.max(0, this.allyGeneralStunTimer - dt);
+      const damp = Math.pow(0.002, dt);
+      this.allyVx *= damp;
+      this.allyVy *= damp;
+      this.allyEx += this.allyVx * dt;
+      this.allyEy += this.allyVy * dt;
+      const apad = this.allyRadius + 24;
+      this.allyEx = Math.max(apad, Math.min(ARENA_W - apad, this.allyEx));
+      this.allyEy = Math.max(apad, Math.min(ARENA_H - apad, this.allyEy));
+      if (Math.random() < 0.35) {
+        this.addParticle({
+          x: this.allyEx + (Math.random() - 0.5) * this.allyRadius,
+          y: this.allyEy - this.allyRadius * 0.7 + (Math.random() - 0.5) * 16,
+          vx: (Math.random() - 0.5) * 50,
+          vy: -30 - Math.random() * 35,
+          size: 4.5,
+          color: Math.random() > 0.4 ? '#facc15' : '#c084fc',
+          life: 0.24,
+          maxLife: 0.24,
+        });
+      }
+      return;
+    }
+
+    if (
+      dt > 0 &&
+      !this.isPvpMode &&
+      !this.isCoopMode &&
+      !this.activeBossSummonTarget &&
+      !this.activeBossArmDroneTarget &&
+      this.charId === 'gt5' &&
+      this.pGt5InvisibleTimer > 0 &&
+      this.allyCharmedTimer <= 0
+    ) {
+      this.allyLaserTimer = 0;
+      this.allyLaserWindup = 0;
+      const damp = Math.pow(0.002, dt);
+      this.allyVx *= damp;
+      this.allyVy *= damp;
+      this.allyEx += this.allyVx * dt;
+      this.allyEy += this.allyVy * dt;
+      const apad = this.allyRadius + 24;
+      this.allyEx = Math.max(apad, Math.min(ARENA_W - apad, this.allyEx));
+      this.allyEy = Math.max(apad, Math.min(ARENA_H - apad, this.allyEy));
+      return;
     }
 
     if (this.allyCharmedTimer > 0 && dt > 0) {
@@ -12547,6 +14148,7 @@ export class ArenaEngine {
 
           if (
             target.enemyId === 'detainer' &&
+            !(target.key === 'main' && this.eDetainerArmless) &&
             p.kind === 'orb' &&
             !p.uncatchableByDetainer &&
             Math.hypot(p.x - target.x, p.y - target.y) <= p.radius + target.radius + 18
@@ -12584,6 +14186,32 @@ export class ArenaEngine {
           }
 
           if (p.kind !== 'scythe' && Math.hypot(p.x - target.x, p.y - target.y) <= p.radius + target.radius) {
+            if (
+              p.gt5CoreDetainerEffect &&
+              target.key === 'main' &&
+              target.enemyId === 'detainer' &&
+              !this.eDetainerArmless &&
+              this.eDetainerCutsceneTimer <= 0
+            ) {
+              this.eDetainerCutsceneTimer = 3.6;
+              this.eDetainerSelfPunchTick = 0;
+              this.eDetainerLaserTimer = 0;
+              this.eDetainerLaserWindup = 0;
+              this.eHeldOrbs = [];
+              this.sfx.shield();
+              this.spawnBurst(target.x, target.y, '#c084fc', 22);
+              this.spawnFloatingText(
+                target.x,
+                target.y - target.radius - 24,
+                '⚡ ЯДРО ЗАХВАЧЕНО! ЧТО ПРОИСХОДИТ?!',
+                '#c084fc',
+                true
+              );
+              const pIdx = this.projectiles.indexOf(p);
+              if (pIdx !== -1) this.projectiles.splice(pIdx, 1);
+              hitHandled = true;
+              break;
+            }
             const ang = Math.atan2(p.vy, p.vx);
             if (p.clockEffect === 'charm10') {
               if (target.key === 'ally') {
@@ -12604,6 +14232,22 @@ export class ArenaEngine {
                 false,
                 { isOrb: p.kind === 'orb' || p.kind === 'bolt' }
               );
+              if (p.gt5StunSec && p.gt5StunSec > 0) {
+                if (target.key === 'ally') {
+                  this.allyGeneralStunTimer = Math.max(this.allyGeneralStunTimer, p.gt5StunSec);
+                } else if (target.key === 'main') {
+                  this.eGeneralStunTimer = Math.max(this.eGeneralStunTimer, p.gt5StunSec);
+                }
+                this.spawnBurst(target.x, target.y, '#c084fc', 14);
+                this.spawnFloatingText(target.x, target.y - target.radius - 22, '⚡ СТАН (2с)!', '#facc15', true);
+                if (this.isPvpMode) {
+                  this.onPvpEvent?.({
+                    kind: 'pvp_slow',
+                    factor: 0,
+                    duration: p.gt5StunSec,
+                  });
+                }
+              }
               if (p.clockEffect === 'freeze3') {
                 if (target.key === 'ally') {
                   this.allyClockFreezeTimer = 3.0;
@@ -12832,6 +14476,22 @@ export class ArenaEngine {
           }
           if (hitMafia) continue;
         }
+        // Enemy projectile colliding with G-T 5.0 detached arm drones
+        if (!this.isPvpMode && this.gt5ArmDrones.length > 0 && !p.visualOnly) {
+          let hitDrone = false;
+          for (const d of this.gt5ArmDrones) {
+            if (d.hp > 0 && Math.hypot(p.x - d.x, p.y - d.y) <= p.radius + d.radius) {
+              const ang = Math.atan2(p.vy, p.vx);
+              this.damageGt5ArmDrone(d, p.damage, Math.cos(ang) * p.knockback, Math.sin(ang) * p.knockback);
+              if (p.kind === 'orb') this.sfx.explosion(0.24);
+              const pIdx = this.projectiles.indexOf(p);
+              if (pIdx !== -1) this.projectiles.splice(pIdx, 1);
+              hitDrone = true;
+              break;
+            }
+          }
+          if (hitDrone) continue;
+        }
         if (Math.hypot(p.x - this.px, p.y - this.py) <= p.radius + this.getPlayerHitRadius()) {
           const ang = Math.atan2(p.vy, p.vx);
           // Pass slightly back-projected source position so front shield detects incoming vector cleanly
@@ -12872,6 +14532,13 @@ export class ArenaEngine {
             for (const sm of this.mafiaSummons) {
               if (sm.hp > 0 && Math.hypot(sm.x - pool.x, sm.y - pool.y) <= pool.radius + sm.radius * 0.6) {
                 this.damageMafiaSummon(sm, 8, 0, 0, pool.x, pool.y);
+              }
+            }
+          }
+          if (!this.isPvpMode && this.gt5ArmDrones.length > 0) {
+            for (const d of this.gt5ArmDrones) {
+              if (d.hp > 0 && Math.hypot(d.x - pool.x, d.y - pool.y) <= pool.radius + d.radius * 0.6) {
+                this.damageGt5ArmDrone(d, 8, 0, 0);
               }
             }
           }
@@ -12972,8 +14639,15 @@ export class ArenaEngine {
           b.angle = this.pAngle;
         }
       } else if (!b.fromPlayer && b.trackRate > 0) {
-        const trackTarget =
-          !this.isPvpMode && this.mafiaSummons.length > 0 ? this.mafiaSummons[0] : { x: this.px, y: this.py };
+        const livingArm =
+          !this.isPvpMode && this.pGt5MissMeTimer <= 0
+            ? this.gt5ArmDrones.find((d) => d.hp > 0)
+            : undefined;
+        const trackTarget = livingArm
+          ? livingArm
+          : !this.isPvpMode && this.mafiaSummons.length > 0
+            ? this.mafiaSummons[0]
+            : { x: this.px, y: this.py };
         const targetAngle = Math.atan2(trackTarget.y - b.y1, trackTarget.x - b.x1);
         const diff = Math.atan2(Math.sin(targetAngle - b.angle), Math.cos(targetAngle - b.angle));
         b.angle += Math.sign(diff) * Math.min(Math.abs(diff), b.trackRate * dt);
@@ -13031,6 +14705,16 @@ export class ArenaEngine {
                 beamMainColor = b.color;
               }
             }
+          } else if (b.hitArmDroneId !== undefined) {
+            const d = this.gt5ArmDrones.find((arm) => arm.id === b.hitArmDroneId);
+            if (d && d.hp > 0) {
+              this.damageGt5ArmDrone(
+                d,
+                b.damagePerTick,
+                Math.cos(b.angle) * b.knockbackPerTick,
+                Math.sin(b.angle) * b.knockbackPerTick
+              );
+            }
           } else if (b.hitSummonId !== undefined) {
             const sm = this.mafiaSummons.find((m) => m.id === b.hitSummonId);
             if (sm && sm.hp > 0) {
@@ -13051,6 +14735,17 @@ export class ArenaEngine {
             beamPlayerKby += Math.sin(b.angle) * b.knockbackPerTick;
             beamSrcX = b.x1;
             beamSrcY = b.y1;
+          }
+        }
+        if (!b.fromPlayer && !this.isPvpMode && this.gt5ArmDrones.length > 0) {
+          for (const d of this.gt5ArmDrones) {
+            if (
+              d.hp > 0 &&
+              d.id !== b.hitArmDroneId &&
+              this.segmentCircleHit(b.x1, b.y1, b.x2, b.y2, d.x, d.y, d.radius + 6)
+            ) {
+              this.damageGt5ArmDrone(d, b.damagePerTick, 0, 0);
+            }
           }
         }
       }
@@ -13515,22 +15210,27 @@ export class ArenaEngine {
     for (const img of this.afterimages) {
       const alpha = Math.max(0, img.life / img.maxLife) * 0.36;
       if (img.kind === 'hero') {
-        drawHeroSprite(ctx, this.charId, img.x, img.y, this.pRadius, {
-          angle: img.angle,
-          time: this.time,
-          isDashing: true,
-          rtxActive: this.pRtxTimer > 0,
-          titanBattleMode: this.charId === 'titan' && this.pTitanBattleMode,
-          titanRushActive: this.charId === 'titan' && this.pTitanRushTimer > 0,
-          execScytheThrown: this.charId === 'executioner' && this.pExecScytheFlightState !== 'held',
-          execScytheBroken: this.charId === 'executioner' && this.pExecScytheBroken,
-          execAstroSpeedActive: this.charId === 'executioner' && this.pExecAstroSpeedTimer > 0,
-          execEnergyBlockActive: this.charId === 'executioner' && this.pExecEnergyBlockActive,
-          tvmanSwordLost: this.charId === 'tvman' && this.pTvmanSwordLost,
-          tvmanScreenMode: this.charId === 'tvman' ? this.pTvmanScreenMode : 'red',
-          tvmanSpinActive: this.charId === 'tvman' && this.pTvmanSpinTimer > 0,
-          alphaOverride: alpha,
-        });
+        if (!(this.charId === 'gt5' && this.pGt5InvisibleTimer > 0)) {
+          drawHeroSprite(ctx, this.charId, img.x, img.y, this.pRadius, {
+            angle: img.angle,
+            time: this.time,
+            isDashing: true,
+            scaleMultiplier: this.pScaleMultiplier,
+            rtxActive: this.pRtxTimer > 0,
+            titanBattleMode: this.charId === 'titan' && this.pTitanBattleMode,
+            titanRushActive: this.charId === 'titan' && this.pTitanRushTimer > 0,
+            execScytheThrown: this.charId === 'executioner' && this.pExecScytheFlightState !== 'held',
+            execScytheBroken: this.charId === 'executioner' && this.pExecScytheBroken,
+            execAstroSpeedActive: this.charId === 'executioner' && this.pExecAstroSpeedTimer > 0,
+            execEnergyBlockActive: this.charId === 'executioner' && this.pExecEnergyBlockActive,
+            tvmanSwordLost: this.charId === 'tvman' && this.pTvmanSwordLost,
+            tvmanScreenMode: this.charId === 'tvman' ? this.pTvmanScreenMode : 'red',
+            tvmanSpinActive: this.charId === 'tvman' && this.pTvmanSpinTimer > 0,
+            gt5BattleMode: this.charId === 'gt5' && this.pGt5BattleMode,
+            gt5ShieldRushActive: this.charId === 'gt5' && this.pGt5ShieldRushTimer > 0,
+            alphaOverride: alpha,
+          });
+        }
       } else if (img.kind === 'videotaper') {
         drawHeroSprite(ctx, 'videotaper', img.x, img.y, 38, {
           angle: img.angle,
@@ -13575,24 +15275,28 @@ export class ArenaEngine {
           this.pvpOpponentCharId,
           this.ex,
           this.ey,
-          this.pvpOpponentCharId === 'upgrade_scientist' ? this.eRadius : this.eRadius * this.oppScaleMultiplier,
+          this.pvpOpponentCharId === 'upgrade_scientist' || this.pvpOpponentCharId === 'gt5'
+            ? this.eRadius
+            : this.eRadius * this.oppScaleMultiplier,
           oppHeroOpts
         );
-        // Overhead PvP Nameplate & HP bar
-        const bw = 128;
-        const bh = 8;
-        const pct = Math.max(0, Math.min(1, this.eHp / Math.max(1, this.eMaxHp)));
-        const barY = this.ey - this.eRadius * this.oppScaleMultiplier - 26;
-        ctx.save();
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.84)';
-        ctx.fillRect(this.ex - bw / 2 - 2, barY - 2, bw + 4, bh + 4);
-        ctx.fillStyle = CHARACTERS[this.pvpOpponentCharId].accentHex;
-        ctx.fillRect(this.ex - bw / 2, barY, bw * pct, bh);
-        ctx.font = 'bold 12px "JetBrains Mono", monospace';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#fef2f2';
-        ctx.fillText(`${this.pvpOpponentName} (${Math.ceil(this.eHp)})`, this.ex, barY - 7);
-        ctx.restore();
+        if (!(this.pvpOpponentCharId === 'gt5' && this.oppGt5Invisible)) {
+          // Overhead PvP Nameplate & HP bar
+          const bw = 128;
+          const bh = 8;
+          const pct = Math.max(0, Math.min(1, this.eHp / Math.max(1, this.eMaxHp)));
+          const barY = this.ey - this.eRadius * this.oppScaleMultiplier - 26;
+          ctx.save();
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.84)';
+          ctx.fillRect(this.ex - bw / 2 - 2, barY - 2, bw + 4, bh + 4);
+          ctx.fillStyle = CHARACTERS[this.pvpOpponentCharId].accentHex;
+          ctx.fillRect(this.ex - bw / 2, barY, bw * pct, bh);
+          ctx.font = 'bold 12px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#fef2f2';
+          ctx.fillText(`${this.pvpOpponentName} (${Math.ceil(this.eHp)})`, this.ex, barY - 7);
+          ctx.restore();
+        }
       }
     } else if (this.isSandboxMode && this.sandboxEnemyKind === 'none') {
       // Empty sandbox arena — wait for /spawn or /dummy command
@@ -14202,6 +15906,64 @@ export class ArenaEngine {
       ctx.restore();
     }
 
+    // Astro Deteiner Armless Red Eye Lasers (2/0.1s, 25s CD)
+    if (this.enemyId === 'detainer' && this.eDetainerRedEyeLaserTimer > 0 && this.eHp > 0) {
+      const eyes = getDetainerEyeWorldPositions(this.ex, this.ey, this.eRadius, enemyOpts);
+      const pulse = 8.5 + Math.sin(this.time * 42) * 2.2;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.globalCompositeOperation = 'lighter';
+      for (const eye of eyes) {
+        const rawLx2 = eye.x + Math.cos(this.eDetainerRedEyeLaserAngle) * 1050;
+        const rawLy2 = eye.y + Math.sin(this.eDetainerRedEyeLaserAngle) * 1050;
+        const hitPt = this.segmentCircleHitPoint(
+          eye.x,
+          eye.y,
+          rawLx2,
+          rawLy2,
+          this.px,
+          this.py,
+          this.getPlayerHitRadius() + 10
+        );
+        const absorbPt = hitPt && this.isPlayerAbsorbingLasers() ? this.getLaserAbsorbPoint() : null;
+        const endPtX = absorbPt ? absorbPt.x : hitPt ? hitPt.x : rawLx2;
+        const endPtY = absorbPt ? absorbPt.y : hitPt ? hitPt.y : rawLy2;
+
+        ctx.globalAlpha = 0.3;
+        ctx.strokeStyle = '#dc2626';
+        ctx.lineWidth = pulse * 2.2;
+        ctx.beginPath();
+        ctx.moveTo(eye.x, eye.y);
+        ctx.lineTo(endPtX, endPtY);
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.92;
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = pulse;
+        ctx.beginPath();
+        ctx.moveTo(eye.x, eye.y);
+        ctx.lineTo(endPtX, endPtY);
+        ctx.stroke();
+
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = pulse * 0.36;
+        ctx.beginPath();
+        ctx.moveTo(eye.x, eye.y);
+        ctx.lineTo(endPtX, endPtY);
+        ctx.stroke();
+
+        if (absorbPt || hitPt) {
+          ctx.globalAlpha = 0.85;
+          ctx.fillStyle = absorbPt ? '#4ade80' : '#ef4444';
+          ctx.beginPath();
+          ctx.arc(endPtX, endPtY, pulse * 1.15, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
     if (this.enemyId === 'astrojuggernaut' && this.eHp > 0 && this.eJuggLaserTimer > 0) {
       const { eyes } = getJuggernautEmitterWorldPositions(this.ex, this.ey, this.eRadius, enemyOpts);
       const rawLx2 = eyes.x + Math.cos(this.eJuggEyeLaserAngle) * 1050;
@@ -14469,6 +16231,110 @@ export class ArenaEngine {
         ctx.textAlign = 'center';
         ctx.fillStyle = '#ecfccb';
         ctx.fillText(`МАФИЯ ${Math.ceil(sm.hp)}`, sm.x, barY - 5);
+        ctx.restore();
+      }
+    }
+
+    // G-T 5.0 Detached Arm Drones (70 HP each, 100 DPS yellow lasers) & Miss Me shoulder lasers
+    if (this.gt5ArmDrones.length > 0) {
+      for (const d of this.gt5ArmDrones) {
+        if (d.hp <= 0) continue;
+        const showLaser = d.firing && (this.pGt5MissMeTimer <= 0 || this.pGt5MissMeArmLaserTimer > 0);
+        drawGt5DetachedArmSprite(
+          ctx,
+          d.x,
+          d.y,
+          d.radius,
+          d.side,
+          d.angle,
+          d.hp / Math.max(1, d.maxHp),
+          this.time,
+          showLaser,
+          d.hitFlash
+        );
+        if (showLaser) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.lineCap = 'round';
+          ctx.globalAlpha = 0.28;
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 16;
+          ctx.beginPath();
+          ctx.moveTo(d.x, d.y);
+          ctx.lineTo(d.aimX, d.aimY);
+          ctx.stroke();
+
+          ctx.globalAlpha = 0.92;
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 8;
+          ctx.beginPath();
+          ctx.moveTo(d.x, d.y);
+          ctx.lineTo(d.aimX, d.aimY);
+          ctx.stroke();
+
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(d.x, d.y);
+          ctx.lineTo(d.aimX, d.aimY);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (this.pGt5MissMeTimer <= 0) {
+          const bw = 54;
+          const bh = 5;
+          const pct = Math.max(0, Math.min(1, d.hp / Math.max(1, d.maxHp)));
+          const barY = d.y - d.radius - 14;
+          ctx.save();
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.84)';
+          ctx.fillRect(d.x - bw / 2 - 2, barY - 2, bw + 4, bh + 4);
+          ctx.fillStyle = '#fb923c';
+          ctx.fillRect(d.x - bw / 2, barY, bw * pct, bh);
+          ctx.font = 'bold 9px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#fef3c7';
+          ctx.fillText(`РУКА ${Math.ceil(d.hp)}`, d.x, barY - 4);
+          ctx.restore();
+        }
+      }
+    }
+
+    if (this.charId === 'gt5' && this.pGt5MissMeShoulderLaserTimer > 0) {
+      const targets = this.getLivingTargets();
+      const target =
+        (this.pGt5MissMeTargetKey ? targets.find((t) => t.key === this.pGt5MissMeTargetKey) : undefined) ?? targets[0];
+      if (target) {
+        const origins = getGt5LaserOrigins(this.px, this.py, this.pRadius, this.getPlayerSpriteOpts());
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        for (const podIdx of [2, 3] as const) {
+          const org = origins[podIdx];
+          ctx.globalAlpha = 0.3;
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 22;
+          ctx.beginPath();
+          ctx.moveTo(org.x, org.y);
+          ctx.lineTo(target.x, target.y);
+          ctx.stroke();
+
+          ctx.globalAlpha = 0.94;
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 11;
+          ctx.beginPath();
+          ctx.moveTo(org.x, org.y);
+          ctx.lineTo(target.x, target.y);
+          ctx.stroke();
+
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(org.x, org.y);
+          ctx.lineTo(target.x, target.y);
+          ctx.stroke();
+        }
         ctx.restore();
       }
     }
@@ -15461,7 +17327,11 @@ export class ArenaEngine {
         ? this.pTitanBattleMode
           ? this.titanBattleCooldowns
           : this.titanNormalCooldowns
-        : this.cooldowns;
+        : this.charId === 'gt5'
+          ? this.pGt5BattleMode
+            ? this.gt5BattleCooldowns
+            : this.gt5NormalCooldowns
+          : this.cooldowns;
 
     const isSandboxBoss = this.isSandboxMode && this.sandboxEnemyKind === 'boss';
     const isPhase2 =
@@ -15552,6 +17422,20 @@ export class ArenaEngine {
       upgradeScientistLaserActive: this.charId === 'upgrade_scientist' && this.pUscLaserActive,
       upgradeScientistMafiaCount: this.charId === 'upgrade_scientist' ? this.mafiaSummons.length : 0,
       upgradeScientistSoundBlastRemaining: this.charId === 'upgrade_scientist' ? this.pUscSoundBlastTimer : 0,
+      gt5BattleMode: this.charId === 'gt5' && this.pGt5BattleMode,
+      gt5LaserActive: this.charId === 'gt5' && this.pGt5LaserActive,
+      gt5InvisibleRemaining: this.charId === 'gt5' ? this.pGt5InvisibleTimer : 0,
+      gt5ArmsDetached: this.charId === 'gt5' && this.pGt5ArmsDetached,
+      gt5ArmHpLeft:
+        this.charId === 'gt5'
+          ? Math.ceil(this.gt5ArmDrones.find((d) => d.side === 'left')?.hp ?? 0)
+          : 0,
+      gt5ArmHpRight:
+        this.charId === 'gt5'
+          ? Math.ceil(this.gt5ArmDrones.find((d) => d.side === 'right')?.hp ?? 0)
+          : 0,
+      gt5DetachedRemaining: this.charId === 'gt5' ? this.pGt5ArmTimer : 0,
+      gt5CutsceneActive: this.charId === 'gt5' && this.pGt5MissMeTimer > 0,
       enemyAcidStacks: this.acidDotStacks.get('main')?.length ?? 0,
       isSandbox: this.isSandboxMode,
       sandboxTimeStopped: this.isSandboxMode && this.sandboxTimeStopped,
@@ -15559,7 +17443,9 @@ export class ArenaEngine {
       cutsceneActive:
         (!this.isPvpMode && (!this.isSandboxMode || isSandboxBoss) && this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') ||
         this.isDoomFullCutscene() ||
-        this.pBruteCutsceneActive,
+        this.pBruteCutsceneActive ||
+        (this.charId === 'gt5' && this.pGt5MissMeTimer > 0) ||
+        (!this.isPvpMode && this.enemyId === 'detainer' && this.eDetainerCutsceneTimer > 0),
       ...(this.isCoopMode
         ? {
             isCoop: true,

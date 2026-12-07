@@ -86,6 +86,7 @@ const UNIT_DISPLAY_NAMES: Record<string, string> = {
   clockman: 'Titan Clock Man',
   mafia: 'Semi-Titan Mafia',
   upgrade_scientist: 'Upgrade Skibidi Scientis',
+  gt5: 'G-T 5.0',
 };
 
 const UNIT_ALIASES: Record<string, string> = {
@@ -233,6 +234,21 @@ const UNIT_ALIASES: Record<string, string> = {
   'скибиди учёный': 'upgrade_scientist',
   'ученый титан': 'upgrade_scientist',
   usc: 'upgrade_scientist',
+
+  gt5: 'gt5',
+  'g t 5': 'gt5',
+  'g t 5 0': 'gt5',
+  'g 5': 'gt5',
+  'g 5 0': 'gt5',
+  gman5: 'gt5',
+  'g man 5': 'gt5',
+  'g man 5 0': 'gt5',
+  'g toilet 5': 'gt5',
+  'g toilet 5 0': 'gt5',
+  'джимен 5': 'gt5',
+  'джимен 5 0': 'gt5',
+  'дж 5': 'gt5',
+  'дж 5 0': 'gt5',
 };
 
 function resolveUnitId(rawName: string): string | null {
@@ -1448,6 +1464,9 @@ async function startServer() {
       const naWatchmanAny = clampServerInt(p.naWatchmanAny, 1_000_000);
       const naDetainerAny = clampServerInt(p.naDetainerAny, 1_000_000);
       const naAstroufoAny = clampServerInt(p.naAstroufoAny, 1_000_000);
+      const gbGman4Any = clampServerInt(p.gbGman4Any, 1_000_000);
+      const gbSciByUsc = clampServerInt(p.gbSciByUsc, 1_000_000);
+      const gbSkullByMafia = clampServerInt(p.gbSkullByMafia, 1_000_000);
       const claimedGrantIds = sanitizeGrantIds(p.claimedGrantIds).sort();
       const customNickname =
         typeof p.customNickname === 'string' && p.customNickname.trim()
@@ -1482,6 +1501,10 @@ async function startServer() {
         naDetainerAny,
         naAstroufoAny,
         newAllianceQuestUnlocked: Boolean(p.newAllianceQuestUnlocked),
+        gbGman4Any,
+        gbSciByUsc,
+        gbSkullByMafia,
+        gBossQuestUnlocked: Boolean(p.gBossQuestUnlocked),
         playtimeSeconds,
         claimedGrantIds,
         updatedAt: clampServerInt(p.updatedAt, Number.MAX_SAFE_INTEGER),
@@ -1693,6 +1716,23 @@ async function startServer() {
           if (mergedMafiaAch && mergedNewAlliance) {
             mergedUnlocked.upgrade_scientist = true;
           }
+          const mergedGbGman4Any = Math.max(
+            clampServerInt(cur?.gbGman4Any, 1_000_000),
+            clampServerInt(inc.gbGman4Any, 1_000_000)
+          );
+          const mergedGbSciByUsc = Math.max(
+            clampServerInt(cur?.gbSciByUsc, 1_000_000),
+            clampServerInt(inc.gbSciByUsc, 1_000_000)
+          );
+          const mergedGbSkullByMafia = Math.max(
+            clampServerInt(cur?.gbSkullByMafia, 1_000_000),
+            clampServerInt(inc.gbSkullByMafia, 1_000_000)
+          );
+          const mergedGBoss = Boolean(
+            cur?.gBossQuestUnlocked ||
+              inc.gBossQuestUnlocked ||
+              (mergedGbGman4Any >= 35 && mergedGbSciByUsc >= 15 && mergedGbSkullByMafia >= 20)
+          );
           const mergedClaimed = sanitizeGrantIds([
             ...sanitizeGrantIds(cur?.claimedGrantIds),
             ...sanitizeGrantIds(inc.claimedGrantIds),
@@ -1751,6 +1791,10 @@ async function startServer() {
             naDetainerAny: mergedNaDetainer,
             naAstroufoAny: mergedNaAstroufo,
             newAllianceQuestUnlocked: mergedNewAlliance,
+            gbGman4Any: mergedGbGman4Any,
+            gbSciByUsc: mergedGbSciByUsc,
+            gbSkullByMafia: mergedGbSkullByMafia,
+            gBossQuestUnlocked: mergedGBoss,
             playtimeSeconds: mergedPlaytime,
             claimedGrantIds: mergedClaimed,
             updatedAt: Math.max(curUpdated, incUpdated),
@@ -1779,6 +1823,9 @@ async function startServer() {
               nextProfile.naWatchmanAny !== clampServerInt(cur.naWatchmanAny, 1_000_000) ||
               nextProfile.naDetainerAny !== clampServerInt(cur.naDetainerAny, 1_000_000) ||
               nextProfile.naAstroufoAny !== clampServerInt(cur.naAstroufoAny, 1_000_000) ||
+              nextProfile.gbGman4Any !== clampServerInt(cur.gbGman4Any, 1_000_000) ||
+              nextProfile.gbSciByUsc !== clampServerInt(cur.gbSciByUsc, 1_000_000) ||
+              nextProfile.gbSkullByMafia !== clampServerInt(cur.gbSkullByMafia, 1_000_000) ||
               Object.keys(nextProfile.unlockedChars).length !== Object.keys(curUnlocked).length ||
               nextProfile.claimedGrantIds.length !== sanitizeGrantIds(cur.claimedGrantIds).length ||
               nextProfile.customNickname !== curNick ||
@@ -1788,7 +1835,8 @@ async function startServer() {
               nextProfile.titanAchievementUnlocked !== Boolean(cur.titanAchievementUnlocked) ||
               nextProfile.speakermanAchievementUnlocked !== Boolean(cur.speakermanAchievementUnlocked) ||
               nextProfile.mafiaAchievementUnlocked !== Boolean(cur.mafiaAchievementUnlocked) ||
-              nextProfile.newAllianceQuestUnlocked !== Boolean(cur.newAllianceQuestUnlocked);
+              nextProfile.newAllianceQuestUnlocked !== Boolean(cur.newAllianceQuestUnlocked) ||
+              nextProfile.gBossQuestUnlocked !== Boolean(cur.gBossQuestUnlocked);
             if (changed) {
               profiles[uid] = nextProfile;
               updatedPlayers++;
@@ -2028,6 +2076,10 @@ async function startServer() {
       naDetainerAny: 0,
       naAstroufoAny: 0,
       newAllianceQuestUnlocked: false,
+      gbGman4Any: 0,
+      gbSciByUsc: 0,
+      gbSkullByMafia: 0,
+      gBossQuestUnlocked: false,
       playtimeSeconds: 0,
       claimedGrantIds: [],
       updatedAt: 0,
@@ -2126,6 +2178,10 @@ async function startServer() {
       naDetainerAny: 0,
       naAstroufoAny: 0,
       newAllianceQuestUnlocked: false,
+      gbGman4Any: 0,
+      gbSciByUsc: 0,
+      gbSkullByMafia: 0,
+      gBossQuestUnlocked: false,
       playtimeSeconds: 0,
       claimedGrantIds: [],
       updatedAt: 0,
@@ -2284,6 +2340,24 @@ async function startServer() {
       mergedUnlocked.upgrade_scientist = true;
     }
 
+    const nextGbGman4Any = Math.max(
+      clampServerInt(existing.gbGman4Any, 1_000_000),
+      clampServerInt(incoming.gbGman4Any, 1_000_000)
+    );
+    const nextGbSciByUsc = Math.max(
+      clampServerInt(existing.gbSciByUsc, 1_000_000),
+      clampServerInt(incoming.gbSciByUsc, 1_000_000)
+    );
+    const nextGbSkullByMafia = Math.max(
+      clampServerInt(existing.gbSkullByMafia, 1_000_000),
+      clampServerInt(incoming.gbSkullByMafia, 1_000_000)
+    );
+    const nextGBossQuestUnlocked = Boolean(
+      existing.gBossQuestUnlocked ||
+        incoming.gBossQuestUnlocked ||
+        (nextGbGman4Any >= 35 && nextGbSciByUsc >= 15 && nextGbSkullByMafia >= 20)
+    );
+
     const mergedClaimedIds = sanitizeGrantIds([
       ...(Array.isArray(existing.claimedGrantIds) ? existing.claimedGrantIds : []),
       ...(Array.isArray(incoming.claimedGrantIds) ? incoming.claimedGrantIds : []),
@@ -2329,6 +2403,10 @@ async function startServer() {
       naDetainerAny: nextNaDetainerAny,
       naAstroufoAny: nextNaAstroufoAny,
       newAllianceQuestUnlocked: nextNewAllianceQuestUnlocked,
+      gbGman4Any: nextGbGman4Any,
+      gbSciByUsc: nextGbSciByUsc,
+      gbSkullByMafia: nextGbSkullByMafia,
+      gBossQuestUnlocked: nextGBossQuestUnlocked,
       playtimeSeconds: nextPlaytimeSeconds,
       claimedGrantIds: mergedClaimedIds,
       wins: nextWins,

@@ -11,6 +11,8 @@ export interface SkillDef {
   icon: string;
   cooldown: number; // seconds
   color: string;
+  englishName?: string;
+  damage?: string;
 }
 
 export interface CharacterDef {
@@ -83,6 +85,14 @@ export interface HudSnapshot {
   upgradeScientistLaserActive?: boolean;
   upgradeScientistMafiaCount?: number;
   upgradeScientistSoundBlastRemaining?: number;
+  gt5BattleMode?: boolean;
+  gt5LaserActive?: boolean;
+  gt5InvisibleRemaining?: number;
+  gt5ArmsDetached?: boolean;
+  gt5ArmHpLeft?: number;
+  gt5ArmHpRight?: number;
+  gt5DetachedRemaining?: number;
+  gt5CutsceneActive?: boolean;
   tvmanCoreChargedRemaining?: number;
   enemyAcidStacks?: number;
   isSandbox?: boolean;
