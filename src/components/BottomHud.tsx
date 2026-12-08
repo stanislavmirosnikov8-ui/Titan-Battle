@@ -334,6 +334,20 @@ export const BottomHud: React.FC<BottomHudProps> = ({
               )}
             </div>
           )}
+        {charId === 'drillman' && ((hud.drillBurrowRemaining ?? 0) > 0 || (hud.drillFissureCount ?? 0) > 0) && (
+          <div className="flex flex-wrap justify-end gap-1">
+            {(hud.drillBurrowRemaining ?? 0) > 0 && (
+              <div className="px-2 py-0.5 bg-amber-950/90 border border-orange-400/85 text-[10px] font-display font-bold text-orange-200 tracking-wide uppercase">
+                ⛏️ Под землёй: {(hud.drillBurrowRemaining ?? 0).toFixed(1)}с (невидим · 20/с сверху)
+              </div>
+            )}
+            {(hud.drillFissureCount ?? 0) > 0 && (
+              <div className="px-2 py-0.5 bg-orange-500/25 border border-orange-400/85 text-[10px] font-display font-bold text-orange-100 tracking-wide uppercase">
+                🌋 Разлом активен ({hud.drillFissureCount} · 10/с)
+              </div>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap justify-end gap-1 sm:gap-1.5">
           {skills.map((skill, idx) => {
             const cd = hud.cooldowns[idx] ?? 0;
@@ -383,6 +397,10 @@ export const BottomHud: React.FC<BottomHudProps> = ({
               charId === 'gt5' && Boolean(hud.gt5BattleMode) && idx === 2 && (hud.gt5InvisibleRemaining ?? 0) > 0;
             const isGt5ArmsDetachedActive =
               charId === 'gt5' && !Boolean(hud.gt5BattleMode) && idx === 5 && Boolean(hud.gt5ArmsDetached);
+            const isDrillBurrowActive =
+              charId === 'drillman' && idx === 2 && (hud.drillBurrowRemaining ?? 0) > 0;
+            const isDrillBurrowRestricted =
+              charId === 'drillman' && (hud.drillBurrowRemaining ?? 0) > 0 && (idx === 0 || idx === 1);
             const isGt5Disabled =
               charId === 'gt5' &&
               ((Boolean(hud.gt5ArmsDetached) &&
@@ -402,7 +420,8 @@ export const BottomHud: React.FC<BottomHudProps> = ({
               isUscLaserToggleOn ||
               isGt5LaserToggleOn ||
               isGt5InvisToggleOn ||
-              isGt5ArmsDetachedActive;
+              isGt5ArmsDetachedActive ||
+              isDrillBurrowActive;
             const isJetpackRestricted =
               (charId === 'speakerman' && Boolean(hud.speakermanJetpackActive) && idx !== 2 && idx !== 4) ||
               (charId === 'executioner' && Boolean(hud.execEnergyBlockActive) && idx !== 5) ||
@@ -410,7 +429,8 @@ export const BottomHud: React.FC<BottomHudProps> = ({
               (charId === 'injured_speakerman' &&
                 ((hud.injuredSpeakermanSoundBlastRemaining ?? 0) > 0 ||
                   (hud.injuredSpeakermanSpinRemaining ?? 0) > 0) &&
-                !isInjuredSpeakerCoreToggleOn);
+                !isInjuredSpeakerCoreToggleOn) ||
+              isDrillBurrowRestricted;
             const onCooldown = isBruteAssistUsed || isInfinite || (cd > 0.05 && !isToggleActive);
             const isDisabled = onCooldown || isJetpackRestricted || isGt5Disabled;
             const pct = isBruteAssistUsed || isInfinite
@@ -566,21 +586,25 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                             ? 'ВКЛ'
                             : isGt5ArmsDetachedActive
                               ? 'ВЕРНУТЬ'
-                              : isToggleActive
-                                ? 'ВЫКЛ'
-                                : isMafiaSpinActive
-                                  ? `${(hud.mafiaSpinRemaining ?? 0).toFixed(1)}с`
-                                  : isTvmanAbsorbActive || isInjuredSpeakerChannelActive || isUscSoundActive
-                                    ? 'АКТИВ'
-                                    : onCooldown
-                                      ? `${cd.toFixed(1)}с`
-                                      : isGt5Disabled
-                                        ? skill.id === 'gt5_miss_me'
-                                          ? 'Нужны руки'
-                                          : 'Без рук'
-                                        : isJetpackRestricted
-                                          ? 'Блок'
-                                          : skill.shortLabel}
+                              : isDrillBurrowActive
+                                ? `${(hud.drillBurrowRemaining ?? 0).toFixed(1)}с`
+                                : isToggleActive
+                                  ? 'ВЫКЛ'
+                                  : isMafiaSpinActive
+                                    ? `${(hud.mafiaSpinRemaining ?? 0).toFixed(1)}с`
+                                    : isTvmanAbsorbActive || isInjuredSpeakerChannelActive || isUscSoundActive
+                                      ? 'АКТИВ'
+                                      : onCooldown
+                                        ? `${cd.toFixed(1)}с`
+                                        : isDrillBurrowRestricted
+                                          ? 'Под землёй'
+                                          : isGt5Disabled
+                                            ? skill.id === 'gt5_miss_me'
+                                              ? 'Нужны руки'
+                                              : 'Без рук'
+                                            : isJetpackRestricted
+                                              ? 'Блок'
+                                              : skill.shortLabel}
                 </span>
               </button>
             );

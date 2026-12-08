@@ -1,5 +1,5 @@
-export type CharacterId = 'videotaper' | 'brute' | 'titan' | 'pcman' | 'executioner' | 'tvman' | 'speakerman' | 'injured_tvman' | 'clockman' | 'injured_titan' | 'injured_speakerman' | 'mafia' | 'upgrade_scientist' | 'gt5';
-export type EnemyId = 'gman4' | 'scientist' | 'skull' | 'detainer' | 'astroufo' | 'astrojuggernaut' | 'watchman';
+export type CharacterId = 'videotaper' | 'brute' | 'titan' | 'pcman' | 'executioner' | 'tvman' | 'speakerman' | 'injured_tvman' | 'clockman' | 'injured_titan' | 'injured_speakerman' | 'mafia' | 'upgrade_scientist' | 'gt5' | 'drillman';
+export type EnemyId = 'gman4' | 'scientist' | 'skull' | 'detainer' | 'astroufo' | 'infected_speakerman' | 'astrojuggernaut' | 'watchman';
 export type GamePhase = 'MENU' | 'PLAYING' | 'VICTORY' | 'DEFEAT';
 
 export interface SkillDef {
@@ -94,10 +94,15 @@ export interface HudSnapshot {
   gt5DetachedRemaining?: number;
   gt5CutsceneActive?: boolean;
   tvmanCoreChargedRemaining?: number;
+  drillBurrowRemaining?: number;
+  drillFissureCount?: number;
   enemyAcidStacks?: number;
   isSandbox?: boolean;
   sandboxTimeStopped?: boolean;
   sandboxHasEnemy?: boolean;
+  isInfinite?: boolean;
+  infiniteWave?: number;
+  infiniteEnemyCount?: number;
   cutsceneActive?: boolean;
   isCoop?: boolean;
   coopAliveCount?: number;
@@ -133,6 +138,8 @@ export interface BattleResult {
   pvpOpponentName?: string;
   pvpOpponentCharId?: CharacterId;
   isCoop?: boolean;
+  isInfinite?: boolean;
+  infiniteWaveReached?: number;
   coopPlayerCount?: number;
   coopBossMult?: number;
   coopScoreboard?: CoopScoreEntry[];
@@ -158,6 +165,7 @@ export interface PvpRoomSummary {
 
 export type CoopRoomPhase = 'lobby' | 'playing' | 'postmatch';
 export type CoopPostChoice = 'rematch' | 'change' | null;
+export type CoopGameMode = 'boss' | 'infinite';
 
 export interface CoopPlayerInfo {
   id: string;
@@ -171,6 +179,7 @@ export interface CoopRoomSummary {
   code: string;
   hasPassword: boolean;
   bossId: EnemyId;
+  mode?: CoopGameMode;
   phase: CoopRoomPhase;
   maxPlayers: number;
   matchSeq: number;

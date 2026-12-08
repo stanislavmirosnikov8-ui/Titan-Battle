@@ -87,6 +87,7 @@ const UNIT_DISPLAY_NAMES: Record<string, string> = {
   mafia: 'Semi-Titan Mafia',
   upgrade_scientist: 'Upgrade Skibidi Scientis',
   gt5: 'G-T 5.0',
+  drillman: 'Titan Drill Man',
 };
 
 const UNIT_ALIASES: Record<string, string> = {
@@ -249,6 +250,19 @@ const UNIT_ALIASES: Record<string, string> = {
   'джимен 5 0': 'gt5',
   'дж 5': 'gt5',
   'дж 5 0': 'gt5',
+
+  drillman: 'drillman',
+  'titan drill man': 'drillman',
+  'titan drillman': 'drillman',
+  'drill man': 'drillman',
+  drill: 'drillman',
+  'титан дрилл мен': 'drillman',
+  'титан дриллмен': 'drillman',
+  'титан дрилл': 'drillman',
+  'дрилл мен': 'drillman',
+  'дриллмен': 'drillman',
+  'дрилл': 'drillman',
+  'сверло': 'drillman',
 };
 
 function resolveUnitId(rawName: string): string | null {
@@ -2489,6 +2503,7 @@ async function startServer() {
     code: string;
     password?: string;
     bossId: string;
+    mode: 'boss' | 'infinite';
     phase: 'lobby' | 'playing' | 'postmatch';
     matchSeq: number;
     players: PvpClient[]; // players[0] is always the host
@@ -2502,6 +2517,7 @@ async function startServer() {
     'skull',
     'detainer',
     'astroufo',
+    'infected_speakerman',
     'astrojuggernaut',
     'watchman',
   ]);
@@ -2509,6 +2525,8 @@ async function startServer() {
     const val = String(raw || 'gman4');
     return VALID_BOSS_IDS.has(val) ? val : 'gman4';
   };
+  const sanitizeCoopMode = (raw: unknown): 'boss' | 'infinite' =>
+    raw === 'infinite' ? 'infinite' : 'boss';
 
   const pvpRooms = new Map<string, RoomData>();
   const coopRooms = new Map<string, CoopRoomData>();
@@ -2562,6 +2580,7 @@ async function startServer() {
       code: room.code,
       hasPassword: Boolean(room.password),
       bossId: room.bossId,
+      mode: room.mode,
       phase: room.phase,
       maxPlayers: COOP_MAX_PLAYERS,
       matchSeq: room.matchSeq,
@@ -2920,6 +2939,7 @@ async function startServer() {
               code,
               password: msg.password ? String(msg.password).trim().slice(0, 32) : undefined,
               bossId: sanitizeBossId(msg.bossId),
+              mode: sanitizeCoopMode(msg.mode),
               phase: 'lobby',
               matchSeq: 0,
               players: [client],
@@ -3008,6 +3028,18 @@ async function startServer() {
             const room = coopRooms.get(client.coopRoomCode);
             if (!room || room.players[0] !== client) break;
             room.bossId = sanitizeBossId(msg.bossId);
+            broadcastCoop(room, {
+              type: 'coop_room_updated',
+              room: serializeCoopRoom(room),
+            });
+            break;
+          }
+
+          case 'coop_change_mode': {
+            if (!client.coopRoomCode) break;
+            const room = coopRooms.get(client.coopRoomCode);
+            if (!room || room.players[0] !== client) break;
+            room.mode = sanitizeCoopMode(msg.mode);
             broadcastCoop(room, {
               type: 'coop_room_updated',
               room: serializeCoopRoom(room),

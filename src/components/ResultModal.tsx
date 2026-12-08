@@ -35,6 +35,8 @@ export const ResultModal: React.FC<ResultModalProps> = ({
   const currentHero = CHARACTERS[selectedChar];
   const isPvp = Boolean(lastResult?.pvpOpponentName);
   const isCoop = Boolean(lastResult?.isCoop);
+  const isInfinite = Boolean(lastResult?.isInfinite);
+  const infiniteWaveReached = lastResult?.infiniteWaveReached ?? 1;
   const hasActiveCoopRoom = Boolean(isCoop && coopRoom);
   const isCoopHost = Boolean(
     coopRoom && coopMyId && coopRoom.players.some((p) => p.id === coopMyId && p.isHost)
@@ -50,7 +52,9 @@ export const ResultModal: React.FC<ResultModalProps> = ({
   const oppHeroName = CHARACTERS[oppCharId]?.name || 'Боец';
   const opponentLabel = isPvp
     ? `${lastResult?.pvpOpponentName} (${oppHeroName})`
-    : (ENEMIES[lastResult?.enemyId ?? selectedEnemy]?.name || 'Босс');
+    : isInfinite
+      ? `БЕСКОНЕЧНЫЙ РЕЖИМ · ВОЛНА ${infiniteWaveReached}`
+      : (ENEMIES[lastResult?.enemyId ?? selectedEnemy]?.name || 'Босс');
   const bossMult = lastResult?.coopBossMult ?? 1;
   const multLabel = bossMult % 1 === 0 ? `×${bossMult}.0` : `×${bossMult.toFixed(1)}`;
   const scoreboard = lastResult?.coopScoreboard ?? [];
@@ -82,10 +86,16 @@ export const ResultModal: React.FC<ResultModalProps> = ({
           </h1>
 
           <div className="text-xs font-display text-slate-400 mb-4">
-            {isCoop ? `КОМАНДА VS ${opponentLabel}` : `${currentHero.name} VS ${opponentLabel}`}
+            {isInfinite
+              ? isCoop
+                ? `КОМАНДА · ВОЛНА ${infiniteWaveReached}`
+                : `${currentHero.name} · ВОЛНА ${infiniteWaveReached}`
+              : isCoop
+                ? `КОМАНДА VS ${opponentLabel}`
+                : `${currentHero.name} VS ${opponentLabel}`}
           </div>
 
-          {isVictory && !isPvp && typeof coins === 'number' && (
+          {isVictory && !isPvp && !isInfinite && typeof coins === 'number' && (
             <div className="bg-amber-950/60 border-2 border-amber-400 p-2.5 mb-4 flex items-center justify-between clip-chamfer-sm shadow-[2px_2px_0px_#020617]">
               <div className="flex items-center gap-2.5">
                 <span className="text-2xl leading-none animate-bounce">🪙</span>

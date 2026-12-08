@@ -184,6 +184,19 @@ const CHARACTER_ALIASES: Record<string, CharacterId> = {
   'джи мен 5': 'gt5',
   'дж 5': 'gt5',
   'дж 5 0': 'gt5',
+
+  drillman: 'drillman',
+  'titan drill man': 'drillman',
+  'titan drillman': 'drillman',
+  'drill man': 'drillman',
+  drill: 'drillman',
+  'титан дрилл мен': 'drillman',
+  'титан дриллмен': 'drillman',
+  'титан дрилл': 'drillman',
+  'дрилл мен': 'drillman',
+  'дриллмен': 'drillman',
+  'дрилл': 'drillman',
+  'сверло': 'drillman',
 };
 
 const ENEMY_ALIASES: Record<string, EnemyId> = {
@@ -246,6 +259,20 @@ const ENEMY_ALIASES: Record<string, EnemyId> = {
   'вотчмен': 'watchman',
   'вотчмен оф дум': 'watchman',
   'страж рока': 'watchman',
+
+  infected_speakerman: 'infected_speakerman',
+  'infected speakerman': 'infected_speakerman',
+  'infected titan speakerman': 'infected_speakerman',
+  'infected upgrade titan speaker man': 'infected_speakerman',
+  'injected titan speakerman': 'infected_speakerman',
+  'injected speakerman': 'infected_speakerman',
+  infected: 'infected_speakerman',
+  gt3: 'infected_speakerman',
+  'g-t 3.0': 'infected_speakerman',
+  'gt 3.0': 'infected_speakerman',
+  'зараженный спикермен': 'infected_speakerman',
+  'заражённый спикермен': 'infected_speakerman',
+  'инфектед': 'infected_speakerman',
 };
 
 const DUMMY_ALIASES = new Set([

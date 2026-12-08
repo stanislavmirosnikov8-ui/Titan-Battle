@@ -181,7 +181,9 @@ interface SelectionModalProps {
   maxFps?: number;
   playtimeSeconds?: number;
   unlockedChars: Record<string, boolean>;
+  onSelectChar?: (charId: CharacterId) => void;
   onSelectCharAndPlay: (charId: CharacterId) => void;
+  onStartInfiniteMode: (charId: CharacterId) => void;
   onSelectEnemy: (enemyId: EnemyId) => void;
   onStartBattle: () => void;
   onToggleLandscape: () => void;
@@ -211,7 +213,9 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
   maxFps = 0,
   playtimeSeconds = 0,
   unlockedChars,
+  onSelectChar,
   onSelectCharAndPlay,
+  onStartInfiniteMode,
   onSelectEnemy,
   onStartBattle,
   onToggleLandscape,
@@ -233,6 +237,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
   const [keybinds, setKeybinds] = useState<Record<number, string[]>>(() => loadKeybinds());
   const [rebindingSlot, setRebindingSlot] = useState<number | null>(null);
   const [stanceTab, setStanceTab] = useState<'normal' | 'battle'>('normal');
+  const [showDioramaMobile, setShowDioramaMobile] = useState(false);
 
   useEffect(() => {
     return subscribeKeybinds((updated) => {
@@ -297,13 +302,13 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
   });
 
   return (
-    <div className="fixed inset-0 z-40 bg-slate-950/95 bg-tactical-grid backdrop-blur-md flex flex-col justify-between p-2 sm:p-4 overflow-hidden select-none">
+    <div className="fixed inset-0 z-40 bg-slate-950/95 bg-tactical-grid backdrop-blur-md flex flex-col p-2.5 sm:p-4 overflow-y-auto lg:overflow-hidden select-none">
       {/* Background Lighting */}
       <div className="pointer-events-none absolute -top-40 -left-40 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl" />
       <div className="pointer-events-none absolute -bottom-40 -right-40 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl" />
 
       {/* TOP HEADER: Title, Profile, Coins, Global Controls */}
-      <header className="relative z-20 flex items-center justify-between gap-2.5 pb-2 border-b-2 border-slate-800 flex-wrap shrink-0">
+      <header className="relative z-20 flex items-center justify-between gap-2 pb-2.5 border-b-2 border-slate-800 flex-wrap shrink-0">
         <div className="flex items-center gap-3">
           <h1 className="font-display text-xl sm:text-2xl font-black tracking-wider text-white">
             TITAN BATTLE
@@ -386,10 +391,10 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
         </div>
       </header>
 
-      {/* MAIN BODY: 2-COLUMN DASHBOARD */}
-      <div className="relative z-10 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 my-2 overflow-hidden items-stretch">
+      {/* MAIN BODY: 2-COLUMN DASHBOARD ON DESKTOP, COMFORTABLE SINGLE SCROLL ON MOBILE */}
+      <div className="relative z-10 flex flex-col lg:grid lg:grid-cols-12 gap-3 sm:gap-4 my-2 lg:flex-1 lg:min-h-0 lg:overflow-hidden items-stretch">
         {/* LEFT COLUMN: Diorama & Matchup */}
-        <div className="lg:col-span-5 flex flex-col justify-between bg-slate-900/70 border border-slate-800 clip-chamfer p-2.5 sm:p-3 overflow-hidden relative">
+        <div className="lg:col-span-5 flex flex-col justify-between bg-slate-900/70 border border-slate-800 clip-chamfer p-3 relative lg:min-h-0">
           <div className="pointer-events-none absolute inset-0 bg-scanlines opacity-25" />
 
           {/* Diorama Header Bar */}
@@ -397,10 +402,21 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
             <span className="font-display text-xs font-bold text-slate-300 tracking-wider uppercase">
               ДИОРАМА
             </span>
+            <button
+              type="button"
+              onClick={() => setShowDioramaMobile((prev) => !prev)}
+              className="lg:hidden px-2.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 font-display text-[11px] font-bold uppercase cursor-pointer"
+            >
+              {showDioramaMobile ? 'Скрыть сцену' : 'Показать сцену'}
+            </button>
           </div>
 
-          {/* Animated Diorama Canvas */}
-          <div className="relative z-10 flex-1 min-h-[140px] sm:min-h-[200px] w-full rounded border border-slate-800 bg-slate-950 overflow-hidden flex items-center justify-center">
+          {/* Animated Diorama Canvas (collapsible on mobile to keep Heroes roomy) */}
+          <div
+            className={`relative z-10 ${
+              showDioramaMobile ? 'flex' : 'hidden'
+            } lg:flex flex-1 min-h-[160px] sm:min-h-[200px] w-full rounded border border-slate-800 bg-slate-950 overflow-hidden items-center justify-center`}
+          >
             <LobbyDioramaCanvas articulatedKnees={articulatedKnees} maxFps={maxFps} />
           </div>
 
@@ -456,15 +472,15 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
         </div>
 
         {/* RIGHT COLUMN: Tabbed Content (Heroes / Bosses / Modes / Skills) */}
-        <div className="lg:col-span-7 flex flex-col justify-between bg-slate-900/80 border border-slate-800 clip-chamfer p-3 sm:p-4 overflow-hidden relative">
+        <div className="lg:col-span-7 flex flex-col bg-slate-900/80 border border-slate-800 clip-chamfer p-3 sm:p-4 lg:h-full lg:min-h-0 lg:overflow-hidden relative">
           <div className="pointer-events-none absolute inset-0 bg-scanlines opacity-20" />
 
           {/* Navigation Tabs */}
-          <div className="relative z-10 flex items-center gap-1.5 mb-2.5 border-b border-slate-800 pb-2 flex-wrap">
+          <div className="relative z-10 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 mb-3 border-b border-slate-800 pb-2.5 shrink-0">
             <button
               type="button"
               onClick={() => setActiveTab('heroes')}
-              className={`arcade-btn clip-chamfer-sm px-3 py-1.5 text-xs sm:text-sm font-display font-bold tracking-wider uppercase cursor-pointer flex items-center gap-1.5 transition-all ${
+              className={`arcade-btn clip-chamfer-sm min-h-[44px] px-3 py-2 text-xs sm:text-sm font-display font-bold tracking-wider uppercase cursor-pointer flex items-center justify-center sm:justify-start gap-1.5 transition-all ${
                 activeTab === 'heroes'
                   ? 'bg-cyan-500 text-slate-950 font-black'
                   : 'bg-slate-950 border border-slate-800 text-slate-300 hover:border-slate-600'
@@ -479,7 +495,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('bosses')}
-              className={`arcade-btn clip-chamfer-sm px-3 py-1.5 text-xs sm:text-sm font-display font-bold tracking-wider uppercase cursor-pointer flex items-center gap-1.5 transition-all ${
+              className={`arcade-btn clip-chamfer-sm min-h-[44px] px-3 py-2 text-xs sm:text-sm font-display font-bold tracking-wider uppercase cursor-pointer flex items-center justify-center sm:justify-start gap-1.5 transition-all ${
                 activeTab === 'bosses'
                   ? 'bg-amber-500 text-slate-950 font-black'
                   : 'bg-slate-950 border border-slate-800 text-slate-300 hover:border-slate-600'
@@ -494,7 +510,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('modes')}
-              className={`arcade-btn clip-chamfer-sm px-3 py-1.5 text-xs sm:text-sm font-display font-bold tracking-wider uppercase cursor-pointer flex items-center gap-1.5 transition-all ${
+              className={`arcade-btn clip-chamfer-sm min-h-[44px] px-3 py-2 text-xs sm:text-sm font-display font-bold tracking-wider uppercase cursor-pointer flex items-center justify-center sm:justify-start gap-1.5 transition-all ${
                 activeTab === 'modes'
                   ? 'bg-rose-600 text-white font-black'
                   : 'bg-slate-950 border border-slate-800 text-slate-300 hover:border-slate-600'
@@ -506,7 +522,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('skills')}
-              className={`arcade-btn clip-chamfer-sm px-3 py-1.5 text-xs sm:text-sm font-display font-bold tracking-wider uppercase cursor-pointer flex items-center gap-1.5 transition-all ${
+              className={`arcade-btn clip-chamfer-sm min-h-[44px] px-3 py-2 text-xs sm:text-sm font-display font-bold tracking-wider uppercase cursor-pointer flex items-center justify-center sm:justify-start gap-1.5 transition-all ${
                 activeTab === 'skills'
                   ? 'bg-purple-600 text-white font-black'
                   : 'bg-slate-950 border border-slate-800 text-slate-300 hover:border-slate-600'
@@ -521,17 +537,17 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
 
           {/* TAB 1: HEROES */}
           {activeTab === 'heroes' && (
-            <div className="relative z-10 flex-1 flex flex-col overflow-hidden">
+            <div className="relative z-10 flex flex-col lg:flex-1 lg:min-h-0 lg:overflow-hidden">
               {/* Filter */}
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <span className="text-[11px] font-mono text-slate-400 uppercase">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <span className="text-xs font-mono text-slate-400 uppercase">
                   СПИСОК ТИТАНОВ
                 </span>
-                <div className="flex items-center gap-1 text-[10px] font-mono">
+                <div className="flex items-center gap-1.5 text-xs font-mono">
                   <button
                     type="button"
                     onClick={() => setHeroFilter('all')}
-                    className={`px-2 py-0.5 rounded cursor-pointer ${
+                    className={`min-h-[36px] px-2.5 py-1 rounded cursor-pointer ${
                       heroFilter === 'all' ? 'bg-cyan-500 text-slate-950 font-bold' : 'bg-slate-950 text-slate-400'
                     }`}
                   >
@@ -540,7 +556,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setHeroFilter('unlocked')}
-                    className={`px-2 py-0.5 rounded cursor-pointer ${
+                    className={`min-h-[36px] px-2.5 py-1 rounded cursor-pointer ${
                       heroFilter === 'unlocked' ? 'bg-cyan-500 text-slate-950 font-bold' : 'bg-slate-950 text-slate-400'
                     }`}
                   >
@@ -549,7 +565,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setHeroFilter('locked')}
-                    className={`px-2 py-0.5 rounded cursor-pointer ${
+                    className={`min-h-[36px] px-2.5 py-1 rounded cursor-pointer ${
                       heroFilter === 'locked' ? 'bg-cyan-500 text-slate-950 font-bold' : 'bg-slate-950 text-slate-400'
                     }`}
                   >
@@ -559,7 +575,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
               </div>
 
               {/* Grid */}
-              <div className="flex-1 overflow-y-auto pr-1 grid grid-cols-1 sm:grid-cols-2 gap-2 text-left content-start max-h-[58vh]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left content-start lg:flex-1 lg:overflow-y-auto lg:pr-1">
                 {filteredHeroes.map((char) => {
                   const isSelected = selectedChar === char.id;
                   const isUnlocked = Boolean(unlockedChars[char.id]);
@@ -573,29 +589,37 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                       tabIndex={0}
                       onClick={() => {
                         if (isUnlocked) {
-                          onSelectCharAndPlay(char.id);
+                          if (onSelectChar) {
+                            onSelectChar(char.id);
+                          } else {
+                            onSelectCharAndPlay(char.id);
+                          }
                         }
                       }}
                       onKeyDown={(e) => {
                         if ((e.key === 'Enter' || e.key === ' ') && isUnlocked) {
                           e.preventDefault();
-                          onSelectCharAndPlay(char.id);
+                          if (onSelectChar) {
+                            onSelectChar(char.id);
+                          } else {
+                            onSelectCharAndPlay(char.id);
+                          }
                         }
                       }}
                       style={{
                         borderColor: isSelected ? char.accentHex : undefined,
                       }}
-                      className={`arcade-card p-2 bg-slate-950 border-2 flex flex-col justify-between gap-1.5 transition-all ${
-                        isUnlocked ? 'cursor-pointer hover:border-slate-500' : 'opacity-85'
+                      className={`arcade-card p-3.5 sm:p-3 bg-slate-950 border-2 flex flex-col justify-between gap-2.5 transition-all ${
+                        isUnlocked ? 'cursor-pointer hover:border-slate-500' : 'opacity-90'
                       } ${
                         isSelected ? 'bg-slate-900 ring-2' : 'border-slate-800'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-3">
                         <PreviewCanvas kind="char" id={char.id} active={isSelected} />
                         <div className="min-w-0 flex-1">
                           <div
-                            className="font-display text-sm leading-tight truncate font-bold"
+                            className="font-display text-sm sm:text-base leading-snug truncate font-bold"
                             style={{ color: char.accentHex }}
                           >
                             {char.name}
@@ -918,17 +942,38 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
 
                       {/* Main Action Button */}
                       {isUnlocked ? (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSelectCharAndPlay(char.id);
-                          }}
-                          style={{ backgroundColor: char.accentHex }}
-                          className="arcade-btn w-full py-1.5 font-display text-xs text-slate-950 font-bold tracking-wider uppercase cursor-pointer"
-                        >
-                          ВЫБРАТЬ
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (onSelectChar) {
+                                onSelectChar(char.id);
+                              } else {
+                                onSelectCharAndPlay(char.id);
+                              }
+                            }}
+                            style={isSelected ? { backgroundColor: char.accentHex } : undefined}
+                            className={`arcade-btn flex-1 min-h-[44px] py-2 font-display text-xs tracking-wider uppercase cursor-pointer font-bold ${
+                              isSelected
+                                ? 'text-slate-950'
+                                : 'bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200'
+                            }`}
+                          >
+                            {isSelected ? '✓ ВЫБРАН' : 'ВЫБРАТЬ'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectCharAndPlay(char.id);
+                            }}
+                            style={{ borderColor: char.accentHex }}
+                            className="arcade-btn min-h-[44px] px-3.5 py-2 bg-teal-500 hover:bg-teal-400 border text-slate-950 font-display text-xs font-black tracking-wider uppercase cursor-pointer shrink-0"
+                          >
+                            ▶ В БОЙ
+                          </button>
+                        </div>
                       ) : char.id === 'mafia' ? (
                         (() => {
                           const uid = userProfile?.id ?? 'guest';
@@ -1025,17 +1070,17 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
 
           {/* TAB 2: BOSSES */}
           {activeTab === 'bosses' && (
-            <div className="relative z-10 flex-1 flex flex-col overflow-hidden">
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <span className="text-[11px] font-mono text-slate-400 uppercase">
+            <div className="relative z-10 flex flex-col lg:flex-1 lg:min-h-0 lg:overflow-hidden">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <span className="text-xs font-mono text-slate-400 uppercase">
                   СПИСОК БОССОВ
                 </span>
-                <span className="text-[10px] font-mono text-slate-400">
+                <span className="text-xs font-mono text-slate-400">
                   Всего: {ENEMY_LIST.length}
                 </span>
               </div>
 
-              <div className="flex-1 overflow-y-auto pr-1 grid grid-cols-1 sm:grid-cols-2 gap-2 text-left content-start max-h-[58vh]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left content-start lg:flex-1 lg:overflow-y-auto lg:pr-1">
                 {ENEMY_LIST.map((enemy) => {
                   const isSelected = selectedEnemy === enemy.id;
 
@@ -1054,11 +1099,11 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                       style={{
                         borderColor: isSelected ? enemy.accentHex : undefined,
                       }}
-                      className={`arcade-card cursor-pointer p-2 bg-slate-950 border-2 flex flex-col justify-between gap-1.5 transition-all ${
+                      className={`arcade-card cursor-pointer p-3.5 sm:p-3 bg-slate-950 border-2 flex flex-col justify-between gap-2.5 transition-all ${
                         isSelected ? 'bg-slate-900 ring-2' : 'border-slate-800 hover:border-slate-600'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-3">
                         <PreviewCanvas kind="enemy" id={enemy.id} active={isSelected} oldGt4Model={oldGt4Model} />
                         <div className="min-w-0 flex-1">
                           <div
@@ -1084,13 +1129,13 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                           e.stopPropagation();
                           onSelectEnemy(enemy.id);
                         }}
-                        className={`arcade-btn w-full py-1 font-display text-xs tracking-wider uppercase cursor-pointer ${
+                        className={`arcade-btn w-full min-h-[44px] py-2 font-display text-xs tracking-wider uppercase cursor-pointer ${
                           isSelected
                             ? 'bg-amber-400 text-slate-950 font-bold'
                             : 'bg-slate-900 border border-slate-800 text-slate-300 hover:text-white'
                         }`}
                       >
-                        {isSelected ? 'ВЫБРАН' : 'ВЫБРАТЬ'}
+                        {isSelected ? '✓ ВЫБРАН' : 'ВЫБРАТЬ'}
                       </button>
                     </div>
                   );
@@ -1101,16 +1146,16 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
 
           {/* TAB 3: GAME MODES */}
           {activeTab === 'modes' && (
-            <div className="relative z-10 flex-1 flex flex-col overflow-y-auto pr-1">
+            <div className="relative z-10 flex flex-col lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
               <div className="mb-2">
-                <span className="text-[11px] font-mono text-slate-400 uppercase font-bold tracking-wider">
+                <span className="text-xs font-mono text-slate-400 uppercase font-bold tracking-wider">
                   РЕЖИМЫ ИГРЫ
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* 1. Online Co-op */}
-                <div className="p-3 bg-slate-950 border border-slate-800 clip-chamfer flex flex-col justify-between">
+                <div className="p-3.5 bg-slate-950 border border-slate-800 clip-chamfer flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <h3 className="font-display text-sm font-bold text-cyan-300 uppercase tracking-wide">
@@ -1121,14 +1166,14 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
-                      Совместная битва против боссов в реальном времени. Воскрешение союзников и масштабирование ХП босса.
+                      Совместная битва против боссов или волны Бесконечного режима с друзьями.
                     </p>
                   </div>
                   {onOpenCoop && (
                     <button
                       type="button"
                       onClick={onOpenCoop}
-                      className="arcade-btn clip-chamfer-sm mt-3 w-full py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
+                      className="arcade-btn clip-chamfer-sm mt-3 w-full min-h-[48px] py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-display text-xs font-bold uppercase tracking-wider cursor-pointer flex items-center justify-center"
                     >
                       ВОЙТИ В КООП
                     </button>
@@ -1136,7 +1181,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                 </div>
 
                 {/* 2. Online PvP */}
-                <div className="p-3 bg-slate-950 border border-slate-800 clip-chamfer flex flex-col justify-between">
+                <div className="p-3.5 bg-slate-950 border border-slate-800 clip-chamfer flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <h3 className="font-display text-sm font-bold text-rose-300 uppercase tracking-wide">
@@ -1154,7 +1199,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                     <button
                       type="button"
                       onClick={onOpenPvp}
-                      className="arcade-btn clip-chamfer-sm mt-3 w-full py-2 bg-rose-600 hover:bg-rose-500 text-white font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
+                      className="arcade-btn clip-chamfer-sm mt-3 w-full min-h-[48px] py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-display text-xs font-bold uppercase tracking-wider cursor-pointer flex items-center justify-center"
                     >
                       ПВП АРЕНА
                     </button>
@@ -1162,7 +1207,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                 </div>
 
                 {/* 3. Sandbox Mode */}
-                <div className="p-3 bg-slate-950 border border-slate-800 clip-chamfer flex flex-col justify-between">
+                <div className="p-3.5 bg-slate-950 border border-slate-800 clip-chamfer flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <h3 className="font-display text-sm font-bold text-emerald-300 uppercase tracking-wide">
@@ -1180,15 +1225,39 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                     <button
                       type="button"
                       onClick={onOpenSandbox}
-                      className="arcade-btn clip-chamfer-sm mt-3 w-full py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
+                      className="arcade-btn clip-chamfer-sm mt-3 w-full min-h-[48px] py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-display text-xs font-bold uppercase tracking-wider cursor-pointer flex items-center justify-center"
                     >
                       SANDBOX
                     </button>
                   )}
                 </div>
 
-                {/* 4. Cheat Console / Commands */}
-                <div className="p-3 bg-slate-950 border border-slate-800 clip-chamfer flex flex-col justify-between">
+                {/* 4. Infinite Mode right next to Sandbox */}
+                <div className="p-3.5 bg-slate-950 border border-amber-500/60 clip-chamfer flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <h3 className="font-display text-sm font-bold text-amber-300 uppercase tracking-wide">
+                        БЕСКОНЕЧНЫЙ РЕЖИМ
+                      </h3>
+                      <span className="text-[10px] text-amber-400 font-mono">
+                        31 ВОЛНА
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                      Рандомный спавн зданий и деревьев. 31 волна врагов с боссами, монетами и бесконечным циклом.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onStartInfiniteMode(selectedChar)}
+                    className="arcade-btn clip-chamfer-sm mt-3 w-full min-h-[48px] py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-display text-xs font-black uppercase tracking-wider cursor-pointer flex items-center justify-center"
+                  >
+                    ♾️ БЕСКОНЕЧНЫЙ РЕЖИМ
+                  </button>
+                </div>
+
+                {/* 5. Cheat Console / Commands */}
+                <div className="p-3.5 bg-slate-950 border border-slate-800 clip-chamfer flex flex-col justify-between sm:col-span-2">
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <h3 className="font-display text-sm font-bold text-indigo-300 uppercase tracking-wide">
@@ -1206,7 +1275,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                     <button
                       type="button"
                       onClick={onOpenSandboxCommands}
-                      className="arcade-btn clip-chamfer-sm mt-3 w-full py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
+                      className="arcade-btn clip-chamfer-sm mt-3 w-full min-h-[48px] py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-display text-xs font-bold uppercase tracking-wider cursor-pointer flex items-center justify-center"
                     >
                       КОМАНДЫ
                     </button>
@@ -1226,7 +1295,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                   : currentHero.skills;
 
             return (
-              <div className="relative z-10 flex-1 flex flex-col overflow-y-auto pr-1">
+              <div className="relative z-10 flex flex-col lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
                 {/* Header / Hero info & Controls */}
                 <div className="flex items-center justify-between gap-2 mb-2 pb-2 border-b border-slate-800 flex-wrap">
                   <div className="flex items-center gap-2">
@@ -1429,27 +1498,43 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
             );
           })()}
 
-          {/* PERSISTENT BOTTOM COMMAND STRIP */}
-          <div className="relative z-10 mt-2.5 pt-2 border-t border-slate-800 flex items-center justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-2 text-xs sm:text-sm font-bold">
-              <span className="font-display truncate max-w-[140px] sm:max-w-[200px]" style={{ color: currentHero.accentHex }}>
+          {/* STICKY BOTTOM COMMAND STRIP */}
+          <div className="sticky bottom-0 z-30 mt-3 pt-2.5 pb-1 bg-slate-900/95 backdrop-blur-md border-t border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-bold min-w-0">
+              <span className="font-display truncate max-w-[130px] sm:max-w-[180px]" style={{ color: currentHero.accentHex }}>
                 {currentHero.name}
               </span>
-              <span className="px-1.5 py-0.2 bg-rose-600 text-white font-display text-[10px] -skew-x-12">
+              <span className="px-1.5 py-0.2 bg-rose-600 text-white font-display text-[10px] -skew-x-12 shrink-0">
                 VS
               </span>
-              <span className="font-display truncate max-w-[140px] sm:max-w-[200px]" style={{ color: currentBoss.accentHex }}>
+              <span className="font-display truncate max-w-[130px] sm:max-w-[180px]" style={{ color: currentBoss.accentHex }}>
                 {currentBoss.name}
               </span>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap w-full sm:w-auto shrink-0">
+              {onOpenSandbox && (
+                <button
+                  type="button"
+                  onClick={onOpenSandbox}
+                  className="arcade-btn clip-chamfer-sm min-h-[44px] px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-display text-xs font-bold tracking-wider uppercase cursor-pointer border border-emerald-300"
+                >
+                  SANDBOX
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onStartInfiniteMode(selectedChar)}
+                className="arcade-btn clip-chamfer-sm min-h-[44px] px-3 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-display text-xs font-black tracking-wider uppercase cursor-pointer border border-amber-200"
+              >
+                ♾️ БЕСКОНЕЧНЫЙ
+              </button>
               <button
                 type="button"
                 onClick={onStartBattle}
-                className="arcade-btn clip-chamfer-sm px-6 py-2 bg-teal-400 hover:bg-teal-300 text-slate-950 font-display text-sm font-black tracking-wider uppercase cursor-pointer border border-teal-200"
+                className="arcade-btn clip-chamfer-sm min-h-[44px] flex-1 sm:flex-none px-5 py-2 bg-teal-400 hover:bg-teal-300 text-slate-950 font-display text-sm font-black tracking-wider uppercase cursor-pointer border border-teal-200"
               >
-                В БОЙ
+                ⚔️ В БОЙ
               </button>
             </div>
           </div>

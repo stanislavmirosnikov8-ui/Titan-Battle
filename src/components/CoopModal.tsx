@@ -3,6 +3,7 @@ import { CHARACTER_LIST, CHARACTERS, ENEMIES, ENEMY_LIST } from '../data/roster'
 import {
   COOP_MAX_PLAYERS,
   CharacterId,
+  CoopGameMode,
   CoopRoomSummary,
   EnemyId,
   getCoopBossMultiplier,
@@ -28,6 +29,7 @@ interface CoopModalProps {
   onCreateRoom: (opts: {
     character: CharacterId;
     bossId: EnemyId;
+    mode: CoopGameMode;
     password?: string;
   }) => void;
   onJoinRoom: (opts: {
@@ -37,6 +39,7 @@ interface CoopModalProps {
   }) => void;
   onSelectChar: (charId: CharacterId) => void;
   onSelectBoss: (bossId: EnemyId) => void;
+  onSelectMode?: (mode: CoopGameMode) => void;
   onKickPlayer: (targetId: string) => void;
   onStartMatch: () => void;
   onLeaveRoom: () => void;
@@ -65,11 +68,13 @@ export const CoopModal: React.FC<CoopModalProps> = ({
   onJoinRoom,
   onSelectChar,
   onSelectBoss,
+  onSelectMode,
   onKickPlayer,
   onStartMatch,
   onLeaveRoom,
 }) => {
   const [tab, setTab] = useState<'create' | 'join'>('create');
+  const [createMode, setCreateMode] = useState<CoopGameMode>('boss');
   const [joinCode, setJoinCode] = useState('');
   const [password, setPassword] = useState('');
   const [hasPassword, setHasPassword] = useState(false);
@@ -108,6 +113,9 @@ export const CoopModal: React.FC<CoopModalProps> = ({
   const maxPlayers = room?.maxPlayers ?? COOP_MAX_PLAYERS;
   const emptySlots = room ? Math.max(0, maxPlayers - room.players.length) : 0;
 
+  const activeMode: CoopGameMode = room
+    ? (room.mode === 'infinite' ? 'infinite' : 'boss')
+    : createMode;
   const displayedError = localError || errorMsg;
 
   const handleCreateSubmit = (e: React.FormEvent) => {
@@ -117,6 +125,7 @@ export const CoopModal: React.FC<CoopModalProps> = ({
     onCreateRoom({
       character: safeSelectedChar,
       bossId: selectedEnemy,
+      mode: createMode,
       password: hasPassword ? password.trim() : undefined,
     });
   };
@@ -197,7 +206,7 @@ export const CoopModal: React.FC<CoopModalProps> = ({
                 КООП 1–5
               </span>
               <h2 className="font-display text-sm sm:text-lg font-black text-white uppercase tracking-wide truncate">
-                ОНЛАЙН ПРОТИВ БОССОВ
+                {activeMode === 'infinite' ? 'ОНЛАЙН БЕСКОНЕЧНЫЙ РЕЖИМ' : 'ОНЛАЙН ПРОТИВ БОССОВ'}
               </h2>
             </div>
             <button
@@ -333,55 +342,97 @@ export const CoopModal: React.FC<CoopModalProps> = ({
 
               {tab === 'create' ? (
                 <form onSubmit={handleCreateSubmit} className="space-y-3">
-                  {/* Boss selector */}
+                  {/* Co-op Game Mode selector */}
                   <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-[11px] font-display uppercase tracking-wider text-slate-400">
-                        ВЫБЕРИТЕ БОССА
-                      </span>
-                      <span
-                        className="text-[11px] font-display font-bold"
-                        style={{ color: activeBoss.accentHex }}
-                      >
-                        {activeBoss.name} · {activeBoss.maxHp} HP · +{activeBoss.coinReward} 🪙
-                      </span>
+                    <div className="text-[11px] font-display uppercase tracking-wider text-slate-400 mb-1.5">
+                      РЕЖИМ БОЯ
                     </div>
-                    <div className="flex gap-2 overflow-x-auto pb-1.5">
-                      {ENEMY_LIST.map((enemy) => {
-                        const active = enemy.id === selectedEnemy;
-                        return (
-                          <button
-                            key={enemy.id}
-                            type="button"
-                            onClick={() => onSelectBoss(enemy.id)}
-                            className={`shrink-0 w-24 p-1.5 bg-slate-950 border-2 transition cursor-pointer flex flex-col items-center ${
-                              active
-                                ? 'border-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.35)]'
-                                : 'border-slate-800 hover:border-slate-600'
-                            }`}
-                          >
-                            <div className="w-14 h-12">
-                              <PreviewCanvas
-                                kind="enemy"
-                                id={enemy.id}
-                                active={active}
-                                oldGt4Model={oldGt4Model}
-                              />
-                            </div>
-                            <span
-                              className="text-[9px] font-display font-bold truncate w-full text-center mt-0.5"
-                              style={{ color: active ? enemy.accentHex : '#cbd5e1' }}
-                            >
-                              {enemy.name}
-                            </span>
-                            <span className="text-[9px] font-mono-num text-amber-300/90">
-                              {enemy.maxHp} HP
-                            </span>
-                          </button>
-                        );
-                      })}
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setCreateMode('boss')}
+                        className={`arcade-btn py-2 px-2.5 border-2 font-display text-xs font-bold uppercase cursor-pointer ${
+                          createMode === 'boss'
+                            ? 'bg-amber-400 border-amber-200 text-slate-950'
+                            : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-amber-500/60'
+                        }`}
+                      >
+                        👹 ПРОТИВ БОССА
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCreateMode('infinite')}
+                        className={`arcade-btn py-2 px-2.5 border-2 font-display text-xs font-bold uppercase cursor-pointer ${
+                          createMode === 'infinite'
+                            ? 'bg-emerald-400 border-emerald-200 text-slate-950'
+                            : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-emerald-500/60'
+                        }`}
+                      >
+                        ♾️ БЕСКОНЕЧНЫЙ
+                      </button>
                     </div>
                   </div>
+
+                  {createMode === 'boss' ? (
+                    /* Boss selector */
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-[11px] font-display uppercase tracking-wider text-slate-400">
+                          ВЫБЕРИТЕ БОССА
+                        </span>
+                        <span
+                          className="text-[11px] font-display font-bold"
+                          style={{ color: activeBoss.accentHex }}
+                        >
+                          {activeBoss.name} · {activeBoss.maxHp} HP · +{activeBoss.coinReward} 🪙
+                        </span>
+                      </div>
+                      <div className="flex gap-2 overflow-x-auto pb-1.5">
+                        {ENEMY_LIST.map((enemy) => {
+                          const active = enemy.id === selectedEnemy;
+                          return (
+                            <button
+                              key={enemy.id}
+                              type="button"
+                              onClick={() => onSelectBoss(enemy.id)}
+                              className={`shrink-0 w-24 p-1.5 bg-slate-950 border-2 transition cursor-pointer flex flex-col items-center ${
+                                active
+                                  ? 'border-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.35)]'
+                                  : 'border-slate-800 hover:border-slate-600'
+                              }`}
+                            >
+                              <div className="w-14 h-12">
+                                <PreviewCanvas
+                                  kind="enemy"
+                                  id={enemy.id}
+                                  active={active}
+                                  oldGt4Model={oldGt4Model}
+                                />
+                              </div>
+                              <span
+                                className="text-[9px] font-display font-bold truncate w-full text-center mt-0.5"
+                                style={{ color: active ? enemy.accentHex : '#cbd5e1' }}
+                              >
+                                {enemy.name}
+                              </span>
+                              <span className="text-[9px] font-mono-num text-amber-300/90">
+                                {enemy.maxHp} HP
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-3 bg-slate-950 border-2 border-emerald-500/60 text-xs text-slate-300 space-y-1">
+                      <div className="font-display font-bold text-emerald-300 uppercase">
+                        ♾️ БЕСКОНЕЧНЫЙ РЕЖИМ · 31 ВОЛНА
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-relaxed">
+                        Разрушаемые здания и деревья, монеты за каждое убийство и награды за волны до 1000 🪙. После 31-й волны цикл продолжается бесконечно.
+                      </p>
+                    </div>
+                  )}
 
                   {/* Optional password */}
                   <div className="bg-slate-950 border border-slate-800 p-2.5">
@@ -501,90 +552,138 @@ export const CoopModal: React.FC<CoopModalProps> = ({
                 </div>
               </div>
 
-              {/* Boss Scaling Panel */}
-              <div className="bg-slate-950 border-2 border-amber-500/50 p-2.5 sm:p-3">
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-14 h-14 shrink-0 bg-slate-900 border border-amber-500/40 p-1">
-                      <PreviewCanvas
-                        kind="enemy"
-                        id={activeBoss.id}
-                        active
-                        oldGt4Model={oldGt4Model}
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-[10px] font-display text-slate-400 uppercase tracking-wider">
-                        БОСС {!isHost && '· ВЫБИРАЕТ ХОСТ'}
-                      </div>
-                      <div
-                        className="font-display text-sm sm:text-base font-black truncate"
-                        style={{ color: activeBoss.accentHex }}
-                      >
-                        {activeBoss.name}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono-num mt-0.5">
-                        <span className="text-white font-bold">
-                          ❤ {scaledBossHp} HP
-                          {bonusPct > 0 && (
-                            <span className="text-slate-400 font-normal ml-1">
-                              (база {activeBoss.maxHp})
-                            </span>
-                          )}
-                        </span>
-                        <span className="text-amber-300 font-bold">
-                          🪙 +{activeBoss.coinReward}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="text-right">
-                    <div
-                      className={`px-2.5 py-1 border font-display text-xs font-black ${
-                        bonusPct > 0
-                          ? 'bg-rose-950/80 border-rose-400 text-rose-200'
-                          : 'bg-slate-900 border-slate-700 text-slate-300'
+              {/* Mode & Boss Scaling Panel */}
+              <div className={`bg-slate-950 border-2 p-2.5 sm:p-3 ${activeMode === 'infinite' ? 'border-emerald-500/60' : 'border-amber-500/50'}`}>
+                {isHost && onSelectMode && (
+                  <div className="grid grid-cols-2 gap-1.5 mb-2.5 pb-2 border-b border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => onSelectMode('boss')}
+                      className={`py-1.5 px-2 border text-[11px] font-display font-bold uppercase cursor-pointer ${
+                        activeMode === 'boss'
+                          ? 'bg-amber-400 border-amber-200 text-slate-950'
+                          : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-amber-500/60'
                       }`}
                     >
-                      {formatMultiplier(bossMult)} {bonusPct > 0 ? `(+${bonusPct}%)` : '(БАЗА)'}
-                    </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5 font-display">
-                      HP и урон босса
-                    </div>
+                      👹 ПРОТИВ БОССА
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectMode('infinite')}
+                      className={`py-1.5 px-2 border text-[11px] font-display font-bold uppercase cursor-pointer ${
+                        activeMode === 'infinite'
+                          ? 'bg-emerald-400 border-emerald-200 text-slate-950'
+                          : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-emerald-500/60'
+                      }`}
+                    >
+                      ♾️ БЕСКОНЕЧНЫЙ
+                    </button>
                   </div>
-                </div>
+                )}
 
-                {/* Host live boss picker */}
-                {isHost && (
-                  <div className="mt-2.5 pt-2 border-t border-slate-800">
-                    <div className="text-[10px] font-display text-amber-300/90 uppercase tracking-wider mb-1">
-                      СМЕНИТЬ БОССА
+                {activeMode === 'infinite' ? (
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[10px] font-display text-emerald-400 uppercase tracking-wider">
+                        РЕЖИМ {!isHost && '· ВЫБИРАЕТ ХОСТ'}
+                      </div>
+                      <div className="font-display text-sm sm:text-base font-black text-white">
+                        ♾️ БЕСКОНЕЧНЫЙ РЕЖИМ (31 ВОЛНА)
+                      </div>
+                      <div className="text-[11px] text-slate-300 mt-0.5">
+                        10 разрушаемых зданий и деревья · боссы волн · монеты за убийства и волны
+                      </div>
                     </div>
-                    <div className="flex gap-1.5 overflow-x-auto pb-1">
-                      {ENEMY_LIST.map((enemy) => {
-                        const active = enemy.id === room.bossId;
-                        return (
-                          <button
-                            key={enemy.id}
-                            type="button"
-                            onClick={() => onSelectBoss(enemy.id)}
-                            className={`shrink-0 px-2 py-1 bg-slate-900 border text-[10px] font-display font-bold cursor-pointer transition flex items-center gap-1.5 ${
-                              active
-                                ? 'border-amber-400 text-amber-200 bg-amber-950/50'
-                                : 'border-slate-700 text-slate-300 hover:border-amber-500/60'
-                            }`}
-                          >
-                            <span
-                              className="w-2 h-2 inline-block shrink-0"
-                              style={{ backgroundColor: enemy.accentHex }}
-                            />
-                            <span className="whitespace-nowrap">{enemy.name}</span>
-                          </button>
-                        );
-                      })}
+                    <div className="px-2.5 py-1 bg-emerald-950/80 border border-emerald-400 text-emerald-200 font-display text-xs font-black">
+                      КООП ВОЛНЫ
                     </div>
                   </div>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-14 h-14 shrink-0 bg-slate-900 border border-amber-500/40 p-1">
+                          <PreviewCanvas
+                            kind="enemy"
+                            id={activeBoss.id}
+                            active
+                            oldGt4Model={oldGt4Model}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-display text-slate-400 uppercase tracking-wider">
+                            БОСС {!isHost && '· ВЫБИРАЕТ ХОСТ'}
+                          </div>
+                          <div
+                            className="font-display text-sm sm:text-base font-black truncate"
+                            style={{ color: activeBoss.accentHex }}
+                          >
+                            {activeBoss.name}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono-num mt-0.5">
+                            <span className="text-white font-bold">
+                              ❤ {scaledBossHp} HP
+                              {bonusPct > 0 && (
+                                <span className="text-slate-400 font-normal ml-1">
+                                  (база {activeBoss.maxHp})
+                                </span>
+                              )}
+                            </span>
+                            <span className="text-amber-300 font-bold">
+                              🪙 +{activeBoss.coinReward}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-right">
+                        <div
+                          className={`px-2.5 py-1 border font-display text-xs font-black ${
+                            bonusPct > 0
+                              ? 'bg-rose-950/80 border-rose-400 text-rose-200'
+                              : 'bg-slate-900 border-slate-700 text-slate-300'
+                          }`}
+                        >
+                          {formatMultiplier(bossMult)} {bonusPct > 0 ? `(+${bonusPct}%)` : '(БАЗА)'}
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5 font-display">
+                          HP и урон босса
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Host live boss picker */}
+                    {isHost && (
+                      <div className="mt-2.5 pt-2 border-t border-slate-800">
+                        <div className="text-[10px] font-display text-amber-300/90 uppercase tracking-wider mb-1">
+                          СМЕНИТЬ БОССА
+                        </div>
+                        <div className="flex gap-1.5 overflow-x-auto pb-1">
+                          {ENEMY_LIST.map((enemy) => {
+                            const active = enemy.id === room.bossId;
+                            return (
+                              <button
+                                key={enemy.id}
+                                type="button"
+                                onClick={() => onSelectBoss(enemy.id)}
+                                className={`shrink-0 px-2 py-1 bg-slate-900 border text-[10px] font-display font-bold cursor-pointer transition flex items-center gap-1.5 ${
+                                  active
+                                    ? 'border-amber-400 text-amber-200 bg-amber-950/50'
+                                    : 'border-slate-700 text-slate-300 hover:border-amber-500/60'
+                                }`}
+                              >
+                                <span
+                                  className="w-2 h-2 inline-block shrink-0"
+                                  style={{ backgroundColor: enemy.accentHex }}
+                                />
+                                <span className="whitespace-nowrap">{enemy.name}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -710,10 +809,9 @@ export const CoopModal: React.FC<CoopModalProps> = ({
                     onClick={onStartMatch}
                     className="arcade-btn clip-chamfer-sm flex-1 py-3 px-4 bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 border-2 border-emerald-100 text-slate-950 font-display text-xs sm:text-sm font-black uppercase tracking-wider cursor-pointer"
                   >
-                    ⚔️ НАЧАТЬ БОЙ{' '}
-                    {room.players.length === 1
-                      ? '(СОЛО)'
-                      : `(${room.players.length} ИГР. · ${formatMultiplier(bossMult)})`}
+                    {activeMode === 'infinite'
+                      ? `♾️ НАЧАТЬ БЕСКОНЕЧНЫЙ (${room.players.length} ИГР.)`
+                      : `⚔️ НАЧАТЬ БОЙ ${room.players.length === 1 ? '(СОЛО)' : `(${room.players.length} ИГР. · ${formatMultiplier(bossMult)})`}`}
                   </button>
                 ) : (
                   <div className="flex-1 py-3 px-4 bg-slate-950 border-2 border-cyan-500/40 text-cyan-300 font-display text-xs font-bold uppercase tracking-wider text-center animate-pulse">

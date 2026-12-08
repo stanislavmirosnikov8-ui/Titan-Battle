@@ -1315,6 +1315,66 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
       },
     ],
   },
+  drillman: {
+    id: 'drillman',
+    name: 'Titan Drill Man',
+    maxHp: 450,
+    maxShield: 0,
+    speed: 300,
+    radius: 48,
+    accentHex: '#f97316',
+    accentTailwind: 'text-orange-400',
+    cardBorderActive: 'border-orange-500 ring-2 ring-orange-500/35',
+    buttonBg: 'bg-orange-500 hover:bg-orange-400 text-slate-950',
+    defaultUnlocked: false,
+    coinPrice: 100,
+    summaryLines: [
+      { icon: '🌪️', text: 'Удар бурами (20/0.1с × 0.3с) и Красный луч ядра (20/0.1с × 1.0с)' },
+      { icon: '⛏️', text: 'Сверло под землю (5с невидимости + 20/с сверху), Разлом на всю карту (15с, 10/с) · Хил 50% от снарядов' },
+    ],
+    skills: [
+      {
+        id: 'drill_punch',
+        slot: 0,
+        name: 'Удар (20/0.1с × 0.3с)',
+        shortLabel: 'Удар',
+        keyHint: 'ЛКМ/1',
+        icon: '🌪️',
+        cooldown: 2.1,
+        color: '#f97316',
+      },
+      {
+        id: 'drill_core_beam',
+        slot: 1,
+        name: 'Выстрел ядра (красный луч 20/0.1с × 1с)',
+        shortLabel: 'Ядро',
+        keyHint: 'ПКМ/Q',
+        icon: '🔴',
+        cooldown: 12.0,
+        color: '#ef4444',
+      },
+      {
+        id: 'drill_burrow',
+        slot: 2,
+        name: 'Сверло (под землю 5с, враги не видят + 20/с сверху)',
+        shortLabel: 'Сверло',
+        keyHint: 'E/3',
+        icon: '⛏️',
+        cooldown: 15.0,
+        color: '#fb923c',
+      },
+      {
+        id: 'drill_fissure',
+        slot: 3,
+        name: 'Разлом (разлом через всю карту на 15с, 10/с)',
+        shortLabel: 'Разлом',
+        keyHint: 'R/4',
+        icon: '🌋',
+        cooldown: 10.0,
+        color: '#ea580c',
+      },
+    ],
+  },
 };
 
 export const GT5_NORMAL_SKILLS: SkillDef[] = CHARACTERS.gt5.skills;
@@ -1459,6 +1519,17 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
     description: 'Бластер 100, дэш на полкарты, лазер из глаз 25/с. Вторая фаза вместе с Astro Deteiner!',
     coinReward: 280,
   },
+  infected_speakerman: {
+    id: 'infected_speakerman',
+    name: 'Infected Titan Speaker Man',
+    maxHp: 1350,
+    speed: 195,
+    radius: 58,
+    accentHex: '#eab308',
+    cardBorderActive: 'border-yellow-400 ring-2 ring-yellow-400/30',
+    description: '1 фаза (1350 ХП): удар 20, 4 орба по 15, лазер ядра 30/с, крик 65/с. После поражения улетает, а на 2 фазу прилетает G-T 3.0 (1000 ХП, 6 лазеров 35/с, таран 75)!',
+    coinReward: 650,
+  },
   astrojuggernaut: {
     id: 'astrojuggernaut',
     name: 'Astro Juggernaut',
@@ -1495,6 +1566,7 @@ export const CHARACTER_LIST: CharacterDef[] = [
   CHARACTERS.tvman,
   CHARACTERS.speakerman,
   CHARACTERS.clockman,
+  CHARACTERS.drillman,
 ];
 
 export const ENEMY_LIST: EnemyDef[] = [
@@ -1503,6 +1575,7 @@ export const ENEMY_LIST: EnemyDef[] = [
   ENEMIES.skull,
   ENEMIES.detainer,
   ENEMIES.astroufo,
+  ENEMIES.infected_speakerman,
   ENEMIES.astrojuggernaut,
   ENEMIES.watchman,
 ];

@@ -2,6 +2,7 @@ import { Peer, type DataConnection } from 'peerjs';
 import {
   COOP_MAX_PLAYERS,
   CharacterId,
+  CoopGameMode,
   CoopPostChoice,
   CoopRoomSummary,
   EnemyId,
@@ -53,6 +54,7 @@ const VALID_CHARACTER_IDS = new Set<CharacterId>([
   'mafia',
   'upgrade_scientist',
   'gt5',
+  'drillman',
 ]);
 
 const VALID_BOSS_IDS = new Set<EnemyId>([
@@ -61,6 +63,7 @@ const VALID_BOSS_IDS = new Set<EnemyId>([
   'skull',
   'detainer',
   'astroufo',
+  'infected_speakerman',
   'astrojuggernaut',
   'watchman',
 ]);
@@ -97,6 +100,10 @@ function sanitizeBossId(raw: unknown): EnemyId {
   return 'gman4';
 }
 
+function sanitizeCoopMode(raw: unknown): CoopGameMode {
+  return raw === 'infinite' ? 'infinite' : 'boss';
+}
+
 function sanitizeDisplayName(raw: unknown, fallback: string): string {
   const cleaned = typeof raw === 'string' ? raw.trim().slice(0, 20) : '';
   return cleaned || fallback;
@@ -131,6 +138,7 @@ function cloneRoom(room: CoopRoomSummary): CoopRoomSummary {
     code: room.code,
     hasPassword: room.hasPassword,
     bossId: room.bossId,
+    mode: sanitizeCoopMode(room.mode),
     phase: room.phase,
     maxPlayers: room.maxPlayers,
     matchSeq: room.matchSeq,
@@ -818,7 +826,7 @@ export class CoopNetworkClient {
   }
 
   private async createRoomP2p(
-    opts: { name: string; character: CharacterId; bossId: EnemyId; password?: string },
+    opts: { name: string; character: CharacterId; bossId: EnemyId; mode?: CoopGameMode; password?: string },
     seq: number
   ): Promise<'ok' | 'failed' | 'aborted'> {
     if (typeof RTCPeerConnection === 'undefined') return 'failed';
@@ -847,6 +855,7 @@ export class CoopNetworkClient {
         code,
         hasPassword: Boolean(this.p2pPassword),
         bossId: sanitizeBossId(opts.bossId),
+        mode: sanitizeCoopMode(opts.mode),
         phase: 'lobby',
         maxPlayers: COOP_MAX_PLAYERS,
         matchSeq: 0,
@@ -1088,6 +1097,7 @@ export class CoopNetworkClient {
     name: string;
     character: CharacterId;
     bossId: EnemyId;
+    mode?: CoopGameMode;
     password?: string;
     userId?: string;
   }) {
@@ -1098,6 +1108,7 @@ export class CoopNetworkClient {
       name: sanitizeDisplayName(opts.name, 'Боец'),
       character: sanitizeCharacterId(opts.character),
       bossId: sanitizeBossId(opts.bossId),
+      mode: sanitizeCoopMode(opts.mode),
       password: opts.password ? opts.password.trim() : undefined,
       userId: opts.userId ? String(opts.userId).slice(0, 64) : undefined,
     };
@@ -1234,6 +1245,20 @@ export class CoopNetworkClient {
     }
     if (this.transport === 'p2p' && this.currentRoom && this.isRoomHost()) {
       this.currentRoom.bossId = safeBoss;
+      const snap = cloneRoom(this.currentRoom);
+      this.broadcastP2pFromHost({ type: 'coop_room_updated', room: snap });
+      this.handlers.onRoomUpdated?.(snap);
+    }
+  }
+
+  public changeMode(mode: CoopGameMode) {
+    const safeMode = sanitizeCoopMode(mode);
+    if (this.transport === 'ws') {
+      this.sendWs({ type: 'coop_change_mode', mode: safeMode });
+      return;
+    }
+    if (this.transport === 'p2p' && this.currentRoom && this.isRoomHost()) {
+      this.currentRoom.mode = safeMode;
       const snap = cloneRoom(this.currentRoom);
       this.broadcastP2pFromHost({ type: 'coop_room_updated', room: snap });
       this.handlers.onRoomUpdated?.(snap);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { SoundFX } from './audio/soundFx';
+import { type BgmMode, SoundFX } from './audio/soundFx';
 import {
   auth,
   clearRemoteFloorCache,
@@ -31,6 +31,7 @@ import { CHARACTERS, ENEMIES } from './data/roster';
 import {
   BattleResult,
   CharacterId,
+  CoopGameMode,
   CoopRoomSummary,
   EnemyId,
   GamePhase,
@@ -386,6 +387,7 @@ export default function App() {
   }, [flushFirestoreIfDirty]);
 
   const awardVictoryCoinRef = useRef<(enemyId?: EnemyId) => void>(() => {});
+  const earnInfiniteCoinRef = useRef<(amount: number) => void>(() => {});
 
   const awardVictoryCoin = useCallback((enemyId?: EnemyId) => {
     const reward = enemyId && ENEMIES[enemyId] ? ENEMIES[enemyId].coinReward : 150;
@@ -403,9 +405,30 @@ export default function App() {
     });
   }, [userProfile.id, unlockedChars]);
 
+  const earnInfiniteCoin = useCallback((amount: number) => {
+    const safeAmount = Math.max(0, Math.floor(amount));
+    if (safeAmount <= 0) return;
+    setCoins((prev) => {
+      const next = prev + safeAmount;
+      const snapshot = buildLocalProfileSnapshot(userProfile.id);
+      saveProfileEverywhere(userProfile.id, {
+        ...snapshot,
+        coins: next,
+        unlockedChars,
+        updatedAt: Date.now(),
+      });
+      setHasUnsavedChanges(true);
+      return next;
+    });
+  }, [userProfile.id, unlockedChars]);
+
   useEffect(() => {
     awardVictoryCoinRef.current = awardVictoryCoin;
   }, [awardVictoryCoin]);
+
+  useEffect(() => {
+    earnInfiniteCoinRef.current = earnInfiniteCoin;
+  }, [earnInfiniteCoin]);
 
   const handleUnlockChar = useCallback((charId: CharacterId) => {
     const charDef = CHARACTERS[charId];
@@ -724,15 +747,22 @@ export default function App() {
     engineRef.current?.setMaxFps(maxFps);
   }, [maxFps]);
 
+  const targetBgmMode: BgmMode =
+    phase === 'MENU'
+      ? 'menu'
+      : phase === 'PLAYING'
+        ? hud.isInfinite
+          ? (hud.infiniteWave ?? 1) >= 16
+            ? 'infinite_2'
+            : 'infinite_1'
+          : activeChar === 'clockman'
+            ? 'clockman_battle'
+            : 'battle'
+        : 'none';
+
   useEffect(() => {
-    if (phase === 'MENU') {
-      sfxRef.current.setBgmMode('menu', false);
-    } else if (phase === 'PLAYING') {
-      sfxRef.current.setBgmMode(activeChar === 'clockman' ? 'clockman_battle' : 'battle', true);
-    } else {
-      sfxRef.current.setBgmMode('none');
-    }
-  }, [phase, activeChar]);
+    sfxRef.current.setBgmMode(targetBgmMode, targetBgmMode !== 'menu' && targetBgmMode !== 'none');
+  }, [targetBgmMode]);
 
   useEffect(() => {
     const unlock = () => {
@@ -977,12 +1007,13 @@ export default function App() {
         }
         if (result.outcome === 'VICTORY') {
           incrementLocalWins(userProfile.id);
-          if (!result.pvpOpponentName) {
+          if (!result.pvpOpponentName && !result.isInfinite) {
             awardVictoryCoinRef.current(result.enemyId);
           }
         }
       }
     );
+    engine.setOnEarnCoins((amount) => earnInfiniteCoinRef.current(amount));
     engine.setArticulatedKnees(articulatedKnees);
     engine.setOldGt4Model(oldGt4Model);
     engine.setAutoAim(autoAim);
@@ -1047,6 +1078,29 @@ export default function App() {
     },
     []
   );
+
+  const startInfiniteMode = useCallback((charId: CharacterId) => {
+    if (coopClient.getRoom()) {
+      coopClient.leaveRoom();
+      setCoopRoom(null);
+      setCoopMyId('');
+      lastCoopMatchKeyRef.current = '';
+    }
+    sfxRef.current.init();
+    setIsSandbox(false);
+    setSandboxConsoleOpen(false);
+    setSelectedChar(charId);
+    setLastResult(null);
+    setHud({
+      ...buildInitialHud(charId, 'gman4'),
+      bossName: 'ВОЛНА 1',
+      isInfinite: true,
+      infiniteWave: 1,
+      infiniteEnemyCount: 3,
+    });
+    setPhase('PLAYING');
+    engineRef.current?.startInfiniteMode(charId);
+  }, []);
 
   const startSandbox = useCallback(() => {
     if (coopClient.getRoom()) {
@@ -1189,20 +1243,39 @@ export default function App() {
       setSelectedChar(me.character);
       setSelectedEnemy(room.bossId);
       setLastResult(null);
-      setHud(buildInitialHud(me.character, room.bossId));
+      const isCoopInf = room.mode === 'infinite';
+      setHud(
+        isCoopInf
+          ? {
+              ...buildInitialHud(me.character, 'gman4'),
+              bossName: 'ВОЛНА 1',
+              isInfinite: true,
+              infiniteWave: 1,
+              infiniteEnemyCount: 3,
+            }
+          : buildInitialHud(me.character, room.bossId)
+      );
       setPhase('PLAYING');
 
-      engineRef.current?.startCoopBattle({
+      const coopCallbacks = {
         myId: me.id,
         myName: me.name,
         myCharId: me.character,
-        bossId: room.bossId,
         isHost: Boolean(me.isHost),
         players: room.players,
-        onPlayerSync: (state) => coopClient.sendPlayerSync(state),
-        onBossSync: (state) => coopClient.sendBossSync(state),
-        onEvent: (event) => coopClient.sendEvent(event),
-      });
+        onPlayerSync: (state: any) => coopClient.sendPlayerSync(state),
+        onBossSync: (state: any) => coopClient.sendBossSync(state),
+        onEvent: (event: any) => coopClient.sendEvent(event),
+      };
+
+      if (isCoopInf) {
+        engineRef.current?.startCoopInfiniteMode(coopCallbacks);
+      } else {
+        engineRef.current?.startCoopBattle({
+          ...coopCallbacks,
+          bossId: room.bossId,
+        });
+      }
     },
     []
   );
@@ -1314,7 +1387,7 @@ export default function App() {
   }, []);
 
   const handleCreateCoopRoom = useCallback(
-    (opts: { character: CharacterId; bossId: EnemyId; password?: string }) => {
+    (opts: { character: CharacterId; bossId: EnemyId; mode: CoopGameMode; password?: string }) => {
       setCoopError('');
       setCoopNotice(null);
       setCoopLoading(true);
@@ -1322,6 +1395,7 @@ export default function App() {
         name: userProfile.displayName,
         character: opts.character,
         bossId: opts.bossId,
+        mode: opts.mode,
         password: opts.password,
         userId: userProfile.id,
       });
@@ -1996,7 +2070,14 @@ export default function App() {
         maxFps={maxFps}
         playtimeSeconds={playtimeSeconds}
         unlockedChars={unlockedChars}
+        onSelectChar={(charId) => {
+          if (unlockedChars[charId]) {
+            setSelectedChar(charId);
+            setHud(buildInitialHud(charId, selectedEnemy));
+          }
+        }}
         onSelectCharAndPlay={(charId) => startBattle(charId, selectedEnemy)}
+        onStartInfiniteMode={startInfiniteMode}
         onSelectEnemy={(enemyId) => {
           setSelectedEnemy(enemyId);
           setHud(buildInitialHud(selectedChar, enemyId));
@@ -2104,6 +2185,8 @@ export default function App() {
             setPvpOpen(true);
           } else if (lastResult?.isCoop && coopRoom) {
             coopClient.sendPostChoice('rematch');
+          } else if (lastResult?.isInfinite) {
+            startInfiniteMode(selectedChar);
           } else {
             startBattle(selectedChar, selectedEnemy);
           }
@@ -2153,6 +2236,11 @@ export default function App() {
           setHud(buildInitialHud(selectedChar, bossId));
           if (coopClient.getRoom() && coopClient.isRoomHost()) {
             coopClient.changeBoss(bossId);
+          }
+        }}
+        onSelectMode={(mode) => {
+          if (coopClient.getRoom() && coopClient.isRoomHost()) {
+            coopClient.changeMode(mode);
           }
         }}
         onKickPlayer={(targetId) => coopClient.kickPlayer(targetId)}

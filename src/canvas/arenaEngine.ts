@@ -28,6 +28,7 @@ import {
   drawGt5DetachedArmSprite,
   drawHammerProjectile,
   drawHeroSprite,
+  drawInfiniteEnemySprite,
   drawSandboxDummySprite,
   drawScytheProjectile,
   drawSpeakerKnifeEmbedded,
@@ -50,11 +51,12 @@ import {
   getScientistEmitterWorldPositions,
   getUpgradeScientistLaserOrigins,
   getWatchmanEmitterWorldPositions,
+  InfiniteEnemyRenderType,
   SpriteRenderOptions,
 } from './renderSprites';
 import { ensureSpritesLoaded } from './spriteLoader';
 
-type TargetKey = 'main' | 'ally' | 'screen0' | 'screen1' | 'screen2' | 'screen3';
+type TargetKey = string; // 'main' | 'ally' | 'screen0'..'screen3' | 'inf:<id>'
 type DoomPhase =
   | 'intro'
   | 'combat'
@@ -264,6 +266,8 @@ interface ActiveBeam {
   tag?: string;
   hitSummonId?: number;
   hitArmDroneId?: number;
+  hitBuildingId?: string;
+  infSourceId?: string;
 }
 
 interface TelegraphLine {
@@ -340,15 +344,70 @@ interface Afterimage {
   maxLife: number;
   astroBroken?: boolean;
   astroRedCombo?: boolean;
+  infectedGt3Phase?: boolean;
 }
 
 interface EnemyTarget {
   key: TargetKey;
   enemyId: EnemyId;
+  color?: string;
   x: number;
   y: number;
   radius: number;
   hp: number;
+}
+
+export interface InfiniteEnemyState {
+  id: string;
+  type: InfiniteEnemyRenderType;
+  name: string;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  targetAngle: number;
+  hp: number;
+  maxHp: number;
+  radius: number;
+  speed: number;
+  accentHex: string;
+  coinReward: number;
+  phase: number;
+  walkPhase: number;
+  isMoving: boolean;
+  hitFlash: number;
+  attackSwing: number;
+  castAnim: number;
+  meleeCd: number;
+  specialCd: number;
+  secondaryCd: number;
+  tertiaryCd: number;
+  laserTimer: number;
+  laserWindup: number;
+  laserAngle: number;
+  laserTick: number;
+  screamTimer: number;
+  screamTick: number;
+  ramTimer: number;
+  ramWindup: number;
+  ramAngle: number;
+  ramHitDone: boolean;
+}
+
+export interface InfiniteBuildingState {
+  id: string;
+  kind: 'b10' | 'b15' | 'b20' | 'b_giant' | 'tree';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  hp: number;
+  maxHp: number;
+  alive: boolean;
+  hitFlash: number;
 }
 
 export class ArenaEngine {
@@ -357,6 +416,7 @@ export class ArenaEngine {
   private sfx: SoundFX;
   private onHudUpdate: (hud: HudSnapshot) => void;
   private onBattleEnd: (result: BattleResult) => void;
+  private onEarnCoins?: (amount: number) => void;
 
   private rafId: number | null = null;
   private lastTimestamp = 0;
@@ -371,6 +431,14 @@ export class ArenaEngine {
 
   private charId: CharacterId = 'videotaper';
   private enemyId: EnemyId = 'gman4';
+
+  public isInfiniteMode = false;
+  public infiniteWave = 1;
+  private infiniteWaveTransitionTimer = 0;
+  private infiniteNextEnemyId = 1;
+  private coopLastLocalInfHitAt = 0;
+  public infiniteEnemies: InfiniteEnemyState[] = [];
+  public infiniteBuildings: InfiniteBuildingState[] = [];
 
   // Camera state (world center)
   private camX = ARENA_W / 2;
@@ -858,6 +926,27 @@ export class ArenaEngine {
   private eAstroRedLaserWindup = 0;
   private eAstroTrailTimer = 0;
 
+  // Infected Titan Speaker Man -> Cutscene -> G-T 3.0 Phase 2 state
+  private eInfectedPhase: 'phase1' | 'cutscene' | 'phase2' = 'phase1';
+  private eInfectedCutsceneTimer = 0;
+  private eInfectedFlyAngle = -Math.PI / 4;
+  private eInfectedGt3Spawned = false;
+  private eInfectedPunchAnim = 0;
+  private eInfectedMeleeCd = 0.8;
+  private eInfectedBlasterCd = 3.2;
+  private eInfectedLaserCd = 9.0;
+  private eInfectedLaserWindup = 0;
+  private eInfectedLaserTimer = 0;
+  private eInfectedScreamCd = 7.0;
+  private eInfectedScreamTimer = 0;
+  private eInfectedScreamTick = 0;
+  private eInfectedRamCd = 8.0;
+  private eInfectedRamWindup = 0;
+  private eInfectedRamTimer = 0;
+  private eInfectedRamAngle = Math.PI;
+  private eInfectedRamHitDone = false;
+  private eInfectedTrailTimer = 0;
+
   private allyActive = false;
   private allyEx = ARENA_W / 2 + 420;
   private allyEy = ARENA_H / 2;
@@ -999,6 +1088,10 @@ export class ArenaEngine {
     }
   }
 
+  public setOnEarnCoins(cb: (amount: number) => void) {
+    this.onEarnCoins = cb;
+  }
+
   public setClockmanSkipFar(far: boolean) {
     this.clockmanSkipFar = far;
   }
@@ -1074,12 +1167,18 @@ export class ArenaEngine {
     this.onCoopBossSync = undefined;
     this.onCoopEvent = undefined;
     this.isSandboxMode = false;
+    this.isInfiniteMode = false;
+    this.infiniteWave = 1;
+    this.infiniteEnemies = [];
+    this.infiniteBuildings = [];
     this.sandboxEnemyKind = 'none';
     this.sandboxTimeStopped = false;
     this.onPvpSyncState = undefined;
     this.onPvpEvent = undefined;
     this.charId = charId;
     this.enemyId = enemyId;
+
+
 
     const hero = CHARACTERS[charId];
     const boss = ENEMIES[enemyId];
@@ -1418,6 +1517,26 @@ export class ArenaEngine {
     this.eAstroRedLaserWindup = 0;
     this.eAstroTrailTimer = 0;
 
+    this.eInfectedPhase = 'phase1';
+    this.eInfectedCutsceneTimer = 0;
+    this.eInfectedFlyAngle = -Math.PI / 4;
+    this.eInfectedGt3Spawned = false;
+    this.eInfectedPunchAnim = 0;
+    this.eInfectedMeleeCd = 0.8;
+    this.eInfectedBlasterCd = 3.2;
+    this.eInfectedLaserCd = 9.0;
+    this.eInfectedLaserWindup = 0;
+    this.eInfectedLaserTimer = 0;
+    this.eInfectedScreamCd = 7.0;
+    this.eInfectedScreamTimer = 0;
+    this.eInfectedScreamTick = 0;
+    this.eInfectedRamCd = 8.0;
+    this.eInfectedRamWindup = 0;
+    this.eInfectedRamTimer = 0;
+    this.eInfectedRamAngle = Math.PI;
+    this.eInfectedRamHitDone = false;
+    this.eInfectedTrailTimer = 0;
+
     this.allyActive = false;
     this.allyEx = this.ex + 420;
     this.allyEy = this.ey;
@@ -1540,6 +1659,14 @@ export class ArenaEngine {
   }
 
   private getTargetWorldInfo(key: TargetKey): { alive: boolean; x: number; y: number; radius: number } {
+    if (key.startsWith('inf:')) {
+      const id = key.slice(4);
+      const en = this.infiniteEnemies.find((e) => e.id === id && e.hp > 0);
+      if (en) {
+        return { alive: true, x: en.x, y: en.y, radius: en.radius };
+      }
+      return { alive: false, x: this.px, y: this.py, radius: 32 };
+    }
     if (key === 'ally') {
       return {
         alive: this.allyActive && this.allyHp > 0,
@@ -1559,9 +1686,11 @@ export class ArenaEngine {
       !this.isWatchmanActiveBoss() || this.eDoomPhase === 'combat';
     return {
       alive:
+        !this.isInfiniteMode &&
         this.eHp > 0 &&
         !(this.isSandboxMode && this.sandboxEnemyKind === 'none') &&
         !(this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') &&
+        !(this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene') &&
         doomMainTargetable,
       x: this.ex,
       y: this.ey,
@@ -1653,6 +1782,1129 @@ export class ArenaEngine {
       maxLife: 0.55,
     });
     this.emitHud();
+  }
+
+  public startInfiniteMode(charId: CharacterId) {
+    this.startBattle(charId, 'gman4');
+    this.isInfiniteMode = true;
+    this.eHp = 0;
+    this.eMaxHp = 0;
+    this.infiniteWave = 1;
+    this.infiniteWaveTransitionTimer = 0;
+    this.infiniteNextEnemyId = 1;
+    this.px = ARENA_W / 2;
+    this.py = ARENA_H / 2;
+    this.camX = this.px;
+    this.camY = this.py;
+    this.initInfiniteBuildings();
+    this.spawnInfiniteWave(1);
+    this.emitHud();
+  }
+
+  public startCoopInfiniteMode(opts: {
+    myId: string;
+    myName: string;
+    myCharId: CharacterId;
+    isHost: boolean;
+    players: CoopPlayerInfo[];
+    onPlayerSync: (state: any) => void;
+    onBossSync: (state: any) => void;
+    onEvent: (event: any) => void;
+  }) {
+    this.startCoopBattle({
+      ...opts,
+      bossId: 'gman4',
+    });
+    this.isInfiniteMode = true;
+    this.eHp = 0;
+    this.eMaxHp = 0;
+    this.infiniteWave = 1;
+    this.infiniteWaveTransitionTimer = 0;
+    this.infiniteNextEnemyId = 1;
+    this.coopBossHpMult = 1;
+    this.coopBossDamageMult = 1;
+    this.infiniteEnemies = [];
+    this.infiniteBuildings = [];
+
+    // Spread players near center
+    const count = Math.max(1, Math.min(5, opts.players.length));
+    const spacingX = 90;
+    const midIdx = (count - 1) / 2;
+    opts.players.forEach((pl, idx) => {
+      const sx = ARENA_W / 2 + (idx - midIdx) * spacingX;
+      const sy = ARENA_H / 2;
+      if (pl.id === opts.myId) {
+        this.px = sx;
+        this.py = sy;
+      } else {
+        const peer = this.coopPeers.get(pl.id);
+        if (peer) {
+          peer.x = sx;
+          peer.y = sy;
+          peer.targetX = sx;
+          peer.targetY = sy;
+        }
+      }
+    });
+
+    if (opts.isHost) {
+      this.initInfiniteBuildings();
+      this.spawnInfiniteWave(1);
+    }
+    this.camX = this.px;
+    this.camY = this.py;
+    this.emitHud();
+  }
+
+  private initInfiniteBuildings() {
+    this.infiniteBuildings = [];
+    // Exactly 10 random buildings (mixed 10, 15, 20 stories, plus rare giant wide) + 9 trees
+    // 15-story matches x1.0 Titan height (~138px); zero overlaps guaranteed
+    const bldgPool: Array<{ kind: 'b10' | 'b15' | 'b20' | 'b_giant'; hp: number; w: number; h: number }> = [
+      { kind: 'b10', hp: 200, w: 88, h: 108 },
+      { kind: 'b15', hp: 300, w: 98, h: 138 },
+      { kind: 'b20', hp: 700, w: 118, h: 184 },
+    ];
+    const hasGiant = Math.random() < 0.65;
+    const specs: Array<{ kind: 'b10' | 'b15' | 'b20' | 'b_giant' | 'tree'; hp: number; w: number; h: number }> = [];
+    if (hasGiant) {
+      specs.push({ kind: 'b_giant', hp: 3000, w: 210, h: 170 });
+    }
+    while (specs.length < 10) {
+      specs.push(bldgPool[Math.floor(Math.random() * bldgPool.length)]);
+    }
+    for (let t = 0; t < 9; t++) {
+      specs.push({ kind: 'tree', hp: 35, w: 44, h: 48 });
+    }
+
+    const marginBetween = 60;
+    const edgePad = 110;
+    const centerX = ARENA_W / 2;
+    const centerY = ARENA_H / 2;
+
+    for (let i = 0; i < specs.length; i++) {
+      const spec = specs[i];
+      let placed = false;
+      for (let attempt = 0; attempt < 180; attempt++) {
+        const minX = edgePad + spec.w / 2;
+        const maxX = ARENA_W - edgePad - spec.w / 2;
+        const minY = edgePad + spec.h / 2;
+        const maxY = ARENA_H - edgePad - spec.h / 2;
+        const bx = Math.round(minX + Math.random() * Math.max(40, maxX - minX));
+        const by = Math.round(minY + Math.random() * Math.max(40, maxY - minY));
+
+        // Keep player center spawn clear
+        if (Math.hypot(bx - centerX, by - centerY) < 280 + Math.max(spec.w, spec.h) * 0.35) {
+          continue;
+        }
+
+        // Strict non-overlapping AABB separation check
+        let overlaps = false;
+        for (const existing of this.infiniteBuildings) {
+          if (
+            Math.abs(bx - existing.x) < (spec.w + existing.width) / 2 + marginBetween &&
+            Math.abs(by - existing.y) < (spec.h + existing.height) / 2 + marginBetween
+          ) {
+            overlaps = true;
+            break;
+          }
+        }
+        if (!overlaps) {
+          this.infiniteBuildings.push({
+            id: `b_${i}`,
+            kind: spec.kind,
+            x: bx,
+            y: by,
+            width: spec.w,
+            height: spec.h,
+            hp: spec.hp,
+            maxHp: spec.hp,
+            alive: true,
+            hitFlash: 0,
+          });
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) {
+        // Fallback relaxed margin if arena happens to be unusually tight
+        for (let attempt = 0; attempt < 80; attempt++) {
+          const bx = Math.round(edgePad + spec.w / 2 + Math.random() * (ARENA_W - 2 * edgePad - spec.w));
+          const by = Math.round(edgePad + spec.h / 2 + Math.random() * (ARENA_H - 2 * edgePad - spec.h));
+          if (Math.hypot(bx - centerX, by - centerY) < 250) continue;
+          const overlaps = this.infiniteBuildings.some(
+            (ex) =>
+              Math.abs(bx - ex.x) < (spec.w + ex.width) / 2 + 24 &&
+              Math.abs(by - ex.y) < (spec.h + ex.height) / 2 + 24
+          );
+          if (!overlaps) {
+            this.infiniteBuildings.push({
+              id: `b_${i}`,
+              kind: spec.kind,
+              x: bx,
+              y: by,
+              width: spec.w,
+              height: spec.h,
+              hp: spec.hp,
+              maxHp: spec.hp,
+              alive: true,
+              hitFlash: 0,
+            });
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  private resolveBuildingCollisions(x: number, y: number, radius: number): { x: number; y: number } {
+    if (!this.isInfiniteMode || this.infiniteBuildings.length === 0) return { x, y };
+    let rx = x;
+    let ry = y;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const b of this.infiniteBuildings) {
+        if (!b.alive) continue;
+        const hw = b.width * 0.5;
+        const hh = b.height * 0.5;
+        const cx = Math.max(b.x - hw, Math.min(b.x + hw, rx));
+        const cy = Math.max(b.y - hh, Math.min(b.y + hh, ry));
+        const dx = rx - cx;
+        const dy = ry - cy;
+        const distSq = dx * dx + dy * dy;
+        if (distSq === 0) {
+          // Circle center is inside the rectangle — push out along shallowest axis
+          const penLeft = rx - (b.x - hw);
+          const penRight = b.x + hw - rx;
+          const penTop = ry - (b.y - hh);
+          const penBottom = b.y + hh - ry;
+          const minPen = Math.min(penLeft, penRight, penTop, penBottom);
+          if (minPen === penLeft) rx = b.x - hw - radius;
+          else if (minPen === penRight) rx = b.x + hw + radius;
+          else if (minPen === penTop) ry = b.y - hh - radius;
+          else ry = b.y + hh + radius;
+        } else if (distSq < radius * radius) {
+          const dist = Math.sqrt(distSq);
+          const push = radius - dist;
+          rx += (dx / dist) * push;
+          ry += (dy / dist) * push;
+        }
+      }
+    }
+    return { x: rx, y: ry };
+  }
+
+  private segmentAabbHitPoint(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    rx: number,
+    ry: number,
+    rw: number,
+    rh: number
+  ): { x: number; y: number; dist: number } | null {
+    const minX = rx - rw * 0.5;
+    const maxX = rx + rw * 0.5;
+    const minY = ry - rh * 0.5;
+    const maxY = ry + rh * 0.5;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    let tmin = 0;
+    let tmax = 1;
+
+    if (Math.abs(dx) < 1e-8) {
+      if (x1 < minX || x1 > maxX) return null;
+    } else {
+      const invD = 1 / dx;
+      let t1 = (minX - x1) * invD;
+      let t2 = (maxX - x1) * invD;
+      if (t1 > t2) {
+        const tmp = t1;
+        t1 = t2;
+        t2 = tmp;
+      }
+      tmin = Math.max(tmin, t1);
+      tmax = Math.min(tmax, t2);
+      if (tmin > tmax) return null;
+    }
+
+    if (Math.abs(dy) < 1e-8) {
+      if (y1 < minY || y1 > maxY) return null;
+    } else {
+      const invD = 1 / dy;
+      let t1 = (minY - y1) * invD;
+      let t2 = (maxY - y1) * invD;
+      if (t1 > t2) {
+        const tmp = t1;
+        t1 = t2;
+        t2 = tmp;
+      }
+      tmin = Math.max(tmin, t1);
+      tmax = Math.min(tmax, t2);
+      if (tmin > tmax) return null;
+    }
+
+    const hx = x1 + dx * tmin;
+    const hy = y1 + dy * tmin;
+    return { x: hx, y: hy, dist: Math.hypot(hx - x1, hy - y1) };
+  }
+
+  private damageBuilding(b: InfiniteBuildingState, amount: number, hitX: number, hitY: number) {
+    if (!b.alive || amount <= 0) return;
+    if (this.isCoopMode && !this.isCoopHost) return;
+    b.hp = Math.max(0, b.hp - amount);
+    b.hitFlash = 0.14;
+    this.spawnBurst(hitX, hitY, b.kind === 'tree' ? '#4ade80' : '#f59e0b', 5);
+    if (b.hp <= 0) {
+      b.alive = false;
+      this.sfx.explosion(b.kind === 'tree' ? 0.18 : 0.36);
+      this.screenShake = Math.min(14, this.screenShake + (b.kind === 'tree' ? 2 : 6));
+      this.spawnBurst(b.x, b.y, b.kind === 'tree' ? '#22c55e' : '#ef4444', b.kind === 'tree' ? 12 : 22);
+      this.shockwaves.push({
+        x: b.x,
+        y: b.y,
+        radius: 14,
+        maxRadius: b.kind === 'tree' ? 70 : Math.max(120, b.width * 0.9),
+        color: b.kind === 'tree' ? '#22c55e' : '#f59e0b',
+        life: 0.45,
+        maxLife: 0.45,
+      });
+      this.spawnFloatingText(
+        b.x,
+        b.y - b.height * 0.5 - 8,
+        b.kind === 'tree' ? '🌲 ДЕРЕВО СЛОМАНО!' : '💥 ЗДАНИЕ СЛОМАНО!',
+        b.kind === 'tree' ? '#86efac' : '#f87171',
+        b.kind !== 'tree'
+      );
+    }
+  }
+
+  private damageBuildingsInRadius(cx: number, cy: number, radius: number, amount: number) {
+    if (!this.isInfiniteMode || amount <= 0) return;
+    for (const b of this.infiniteBuildings) {
+      if (!b.alive) continue;
+      const nearX = Math.max(b.x - b.width * 0.5, Math.min(b.x + b.width * 0.5, cx));
+      const nearY = Math.max(b.y - b.height * 0.5, Math.min(b.y + b.height * 0.5, cy));
+      if (Math.hypot(cx - nearX, cy - nearY) <= radius) {
+        this.damageBuilding(b, amount, nearX, nearY);
+      }
+    }
+  }
+
+  private awardInfiniteCoins(amount: number) {
+    if (amount <= 0) return;
+    this.onEarnCoins?.(amount);
+    if (this.isCoopMode && this.isCoopHost && this.coopPeers.size > 0) {
+      this.onCoopEvent?.({ kind: 'coop_earn_coins', amount });
+    }
+  }
+
+  private spawnInfiniteWave(waveNum: number) {
+    this.infiniteEnemies = [];
+    const addEnemy = (
+      type: InfiniteEnemyRenderType,
+      name: string,
+      hp: number,
+      radius: number,
+      speed: number,
+      accentHex: string,
+      coinReward: number
+    ) => {
+      let ex = ARENA_W / 2;
+      let ey = ARENA_H / 2;
+      for (let tries = 0; tries < 24; tries++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 340 + Math.random() * 440;
+        ex = Math.max(radius + 40, Math.min(ARENA_W - radius - 40, ARENA_W / 2 + Math.cos(ang) * dist));
+        ey = Math.max(radius + 40, Math.min(ARENA_H - radius - 40, ARENA_H / 2 + Math.sin(ang) * dist));
+        const res = this.resolveBuildingCollisions(ex, ey, radius + 8);
+        ex = Math.max(radius + 32, Math.min(ARENA_W - radius - 32, res.x));
+        ey = Math.max(radius + 32, Math.min(ARENA_H - radius - 32, res.y));
+        if (Math.hypot(ex - this.px, ey - this.py) > 220) break;
+      }
+      const id = `${this.infiniteNextEnemyId++}`;
+      const angToPlayer = Math.atan2(this.py - ey, this.px - ex);
+      this.infiniteEnemies.push({
+        id,
+        type,
+        name,
+        x: ex,
+        y: ey,
+        targetX: ex,
+        targetY: ey,
+        vx: 0,
+        vy: 0,
+        angle: angToPlayer,
+        targetAngle: angToPlayer,
+        hp,
+        maxHp: hp,
+        radius,
+        speed,
+        accentHex,
+        coinReward,
+        phase: 1,
+        walkPhase: Math.random() * Math.PI * 2,
+        isMoving: false,
+        hitFlash: 0,
+        attackSwing: 0,
+        castAnim: 0,
+        meleeCd: 0.4 + Math.random() * 0.5,
+        specialCd: 2.0 + Math.random() * 2.0,
+        secondaryCd: 3.5 + Math.random() * 2.0,
+        tertiaryCd: 5.0 + Math.random() * 2.0,
+        laserTimer: 0,
+        laserWindup: 0,
+        laserAngle: angToPlayer,
+        laserTick: 0,
+        screamTimer: 0,
+        screamTick: 0,
+        ramTimer: 0,
+        ramWindup: 0,
+        ramAngle: angToPlayer,
+        ramHitDone: false,
+      });
+    };
+
+    const spawnHuman = (n: number) => {
+      for (let i = 0; i < n; i++) addEnemy('skibidi_human', 'Skibidi Human', 50, 24, 185, '#94a3b8', 5);
+    };
+    const spawnGiant = (n: number) => {
+      for (let i = 0; i < n; i++) addEnemy('giant_skibidi', 'Giant Skibidi Human', 400, 52, 148, '#cbd5e1', 20);
+    };
+    const spawnRocket = (n: number) => {
+      for (let i = 0; i < n; i++) addEnemy('large_rocket', 'Large Rocket Skibidi', 375, 39, 165, '#84cc16', 30);
+    };
+    const spawnTriple = (n: number) => {
+      for (let i = 0; i < n; i++) addEnemy('triple_skibidi', 'Triple Skibidi Human', 900, 58, 145, '#f87171', 25);
+    };
+    const spawnGt1 = (n: number) => {
+      for (let i = 0; i < n; i++) addEnemy('g_t_1', 'G-T 1.0', 750, 52, 185, '#fbbf24', 70);
+    };
+    const spawnGt3 = (n: number) => {
+      for (let i = 0; i < n; i++) addEnemy('g_t_3', 'G-T 3.0', 1000, 54, 200, '#fb923c', 120);
+    };
+    const spawnInfectedSpeaker = (n: number) => {
+      for (let i = 0; i < n; i++) {
+        addEnemy('infected_speakerman', 'Infected Upgrade Titan Speaker Man', 1350, 58, 195, '#eab308', 180);
+      }
+    };
+    const spawnSkull = (n: number) => {
+      for (let i = 0; i < n; i++) addEnemy('skull', 'Skibidi Scull', 675, 45, 290, '#f59e0b', 80);
+    };
+    const spawnGt4 = () => addEnemy('gman4', 'G-T 4.0', 1475, 52, 205, '#fbbf24', 150);
+    const spawnScientist = () => addEnemy('scientist', 'Skibidi Scientis', 1750, 58, 180, '#a3e635', 180);
+    const spawnJuggernaut = () => addEnemy('astrojuggernaut', 'Astro Juggernaut', 2700, 54, 220, '#ef4444', 250);
+
+    if (waveNum === 1) spawnHuman(3);
+    else if (waveNum === 2) spawnHuman(5);
+    else if (waveNum === 3) { spawnGiant(1); spawnHuman(4); }
+    else if (waveNum === 4) { spawnGiant(2); spawnHuman(6); }
+    else if (waveNum === 5) spawnGt1(1);
+    else if (waveNum === 6) spawnGiant(2);
+    else if (waveNum === 7) { spawnGiant(2); spawnRocket(1); }
+    else if (waveNum === 8) { spawnRocket(2); spawnGiant(3); spawnHuman(8); }
+    else if (waveNum === 9) spawnGiant(4);
+    else if (waveNum === 10) spawnTriple(1);
+    else if (waveNum === 11) { spawnGiant(3); spawnRocket(6); }
+    else if (waveNum === 12) spawnGiant(5);
+    else if (waveNum === 13) { spawnHuman(15); spawnRocket(1); }
+    else if (waveNum === 14) spawnRocket(5);
+    else if (waveNum === 15) { spawnGt1(1); spawnTriple(1); }
+    else if (waveNum === 16) spawnHuman(1);
+    else if (waveNum === 17) { spawnGiant(4); spawnRocket(7); }
+    else if (waveNum === 18) spawnTriple(1);
+    else if (waveNum === 19) { spawnGt1(1); spawnTriple(1); }
+    else if (waveNum === 20) { spawnSkull(1); spawnGt1(1); }
+    else if (waveNum === 21) spawnSkull(1);
+    else if (waveNum === 22) { spawnTriple(1); spawnRocket(6); }
+    else if (waveNum === 23) spawnTriple(2);
+    else if (waveNum === 24) { spawnRocket(7); spawnGiant(4); }
+    else if (waveNum === 25) spawnInfectedSpeaker(1);
+    else if (waveNum === 26) spawnSkull(3);
+    else if (waveNum === 27) { spawnGt1(2); spawnSkull(1); spawnTriple(1); }
+    else if (waveNum === 28) spawnGt3(1);
+    else if (waveNum === 29) { spawnSkull(1); spawnHuman(20); }
+    else if (waveNum === 30) { spawnInfectedSpeaker(1); spawnSkull(1); spawnGt3(1); }
+    else {
+      spawnGt4();
+      spawnScientist();
+      spawnJuggernaut();
+      spawnSkull(1);
+      spawnTriple(1);
+      this.spawnFloatingText(ARENA_W / 2, ARENA_H / 2 - 140, 'MORE WAVES COMING SOON!', '#38bdf8', true);
+    }
+
+    this.spawnFloatingText(this.px, this.py - 90, `⚔️ ВОЛНА ${waveNum}`, '#facc15', true);
+  }
+
+  private handleInfiniteEnemyPostDamage(en: InfiniteEnemyState) {
+    if (en.type === 'triple_skibidi') {
+      if (en.phase === 1 && en.hp <= 600 && en.hp > 300) {
+        en.phase = 2;
+        this.awardInfiniteCoins(25);
+        this.sfx.explosion(0.32);
+        this.spawnBurst(en.x, en.y - en.radius * 0.4, '#ef4444', 18);
+        this.spawnFloatingText(en.x, en.y - en.radius - 28, '💀 ГОЛОВА 1 ПОВЕРЖЕНА! +25 🪙', '#fbbf24', true);
+      } else if (en.phase < 3 && en.hp <= 300 && en.hp > 0) {
+        if (en.phase === 1) {
+          this.awardInfiniteCoins(50);
+        } else {
+          this.awardInfiniteCoins(25);
+        }
+        en.phase = 3;
+        en.specialCd = 2.0; // Ready to ram soon
+        this.sfx.explosion(0.36);
+        this.spawnBurst(en.x, en.y - en.radius * 0.4, '#ef4444', 22);
+        this.spawnFloatingText(en.x, en.y - en.radius - 28, '🔥 ГЛАВНАЯ ГОЛОВА! +25 🪙', '#f87171', true);
+      }
+    }
+
+    if (en.hp <= 0) {
+      const idx = this.infiniteEnemies.indexOf(en);
+      if (idx !== -1) this.infiniteEnemies.splice(idx, 1);
+      const reward = en.type === 'triple_skibidi' ? 25 : en.coinReward;
+      this.awardInfiniteCoins(reward);
+      this.sfx.explosion(en.radius > 44 ? 0.34 : 0.2);
+      this.spawnBurst(en.x, en.y, en.accentHex, en.radius > 44 ? 22 : 12);
+      this.spawnFloatingText(en.x, en.y - en.radius - 16, `+${reward} 🪙`, '#facc15', reward >= 50);
+    }
+  }
+
+  private pickInfiniteTargetForEnemy(ex: number, ey: number): {
+    kind: 'local' | 'peer' | 'summon' | 'arm';
+    id?: string;
+    x: number;
+    y: number;
+    radius: number;
+    summon?: MafiaSummon;
+    arm?: Gt5ArmDrone;
+  } | null {
+    let bestDist = Infinity;
+    let best: {
+      kind: 'local' | 'peer' | 'summon' | 'arm';
+      id?: string;
+      x: number;
+      y: number;
+      radius: number;
+      summon?: MafiaSummon;
+      arm?: Gt5ArmDrone;
+    } | null = null;
+
+    if (this.pGt5ArmsDetached && this.pGt5MissMeTimer <= 0) {
+      for (const arm of this.gt5ArmDrones) {
+        if (arm.hp <= 0) continue;
+        const d = Math.hypot(arm.x - ex, arm.y - ey);
+        if (d < bestDist) {
+          bestDist = d;
+          best = { kind: 'arm', x: arm.x, y: arm.y, radius: arm.radius, arm };
+        }
+      }
+    }
+    for (const sm of this.mafiaSummons) {
+      if (sm.hp <= 0) continue;
+      const d = Math.hypot(sm.x - ex, sm.y - ey);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { kind: 'summon', x: sm.x, y: sm.y, radius: sm.radius, summon: sm };
+      }
+    }
+    if (best) return best;
+
+    const localVisible =
+      !(this.isCoopMode && this.coopDowned) &&
+      this.pHp > 0 &&
+      !(this.charId === 'gt5' && this.pGt5InvisibleTimer > 0);
+    if (localVisible) {
+      const d = Math.hypot(this.px - ex, this.py - ey);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { kind: 'local', id: this.coopMyId, x: this.px, y: this.py, radius: this.getPlayerHitRadius() };
+      }
+    }
+    if (this.isCoopMode) {
+      for (const peer of this.coopPeers.values()) {
+        if (!peer.alive || peer.hp <= 0) continue;
+        if (peer.character === 'gt5' && peer.gt5Invisible) continue;
+        const hDef = CHARACTERS[peer.character] ?? CHARACTERS.videotaper;
+        const d = Math.hypot(peer.x - ex, peer.y - ey);
+        if (d < bestDist) {
+          bestDist = d;
+          best = {
+            kind: 'peer',
+            id: peer.id,
+            x: peer.x,
+            y: peer.y,
+            radius: hDef.radius * (peer.scaleMultiplier || 1),
+          };
+        }
+      }
+    }
+    return best;
+  }
+
+  private damageInfiniteTarget(
+    target: ReturnType<ArenaEngine['pickInfiniteTargetForEnemy']>,
+    amount: number,
+    kbx: number,
+    kby: number,
+    srcX: number,
+    srcY: number,
+    isLaser = false
+  ) {
+    if (!target || amount <= 0) return;
+    if (target.kind === 'arm' && target.arm) {
+      this.damageGt5ArmDrone(target.arm, amount, kbx, kby);
+    } else if (target.kind === 'summon' && target.summon) {
+      this.damageMafiaSummon(target.summon, amount, kbx, kby, srcX, srcY);
+    } else if (target.kind === 'local') {
+      const prevTarget = this.coopActiveAiTargetId;
+      this.coopActiveAiTargetId = this.coopMyId;
+      try {
+        this.damagePlayer(amount, kbx, kby, srcX, srcY, isLaser);
+      } finally {
+        this.coopActiveAiTargetId = prevTarget;
+      }
+    } else if (target.kind === 'peer' && target.id) {
+      this.onCoopEvent?.({
+        kind: 'coop_boss_hit',
+        targetId: target.id,
+        amount,
+        kbx,
+        kby,
+        srcX,
+        srcY,
+        isLaser,
+        guaranteed: false,
+      });
+    }
+  }
+
+  private updateInfiniteMode(dt: number) {
+    if (!this.isInfiniteMode) return;
+    for (const b of this.infiniteBuildings) {
+      if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt);
+    }
+
+    const timeFrozen =
+      this.sandboxTimeStopped ||
+      this.pClockTimeStopTimer > 0 ||
+      this.pTvmanCoreLaserTimer > 0 ||
+      this.pTvmanScreenFreezeMainTimer > 0 ||
+      (this.charId === 'injured_speakerman' && this.pInjuredSpeakerSpinTimer > 0);
+
+    let slowFactor = 1;
+    if (this.pExecSlowMainTimer > 0) slowFactor = Math.min(slowFactor, 0.4);
+    if (this.pTvmanScreenSlowMainTimer > 0) slowFactor = Math.min(slowFactor, 0.3);
+    if (this.pSpeakerSoundBlastEnemySlowMain > 0) slowFactor = Math.min(slowFactor, 0.25);
+    if (this.pInjuredTitanSlowMain > 0) slowFactor = Math.min(slowFactor, 0.7);
+    if (
+      (this.charId === 'injured_speakerman' && this.pInjuredSpeakerSoundBlastTimer > 0) ||
+      (this.charId === 'upgrade_scientist' && this.pUscSoundBlastTimer > 0)
+    ) {
+      slowFactor = 0;
+    }
+
+    const effDt = timeFrozen ? 0 : dt * slowFactor;
+
+    for (let i = this.infiniteEnemies.length - 1; i >= 0; i--) {
+      const en = this.infiniteEnemies[i];
+      if (!en) continue;
+      if (en.hp <= 0) {
+        this.handleInfiniteEnemyPostDamage(en);
+        continue;
+      }
+
+      en.hitFlash = Math.max(0, en.hitFlash - dt);
+      en.attackSwing = Math.max(0, en.attackSwing - dt * 3.8);
+      en.castAnim = Math.max(0, en.castAnim - dt * 3.2);
+      en.meleeCd = Math.max(0, en.meleeCd - effDt);
+      en.specialCd = Math.max(0, en.specialCd - effDt);
+      en.secondaryCd = Math.max(0, en.secondaryCd - effDt);
+      en.tertiaryCd = Math.max(0, en.tertiaryCd - effDt);
+
+      const damp = Math.pow(0.002, dt);
+      en.vx *= damp;
+      en.vy *= damp;
+      en.x += en.vx * dt;
+      en.y += en.vy * dt;
+
+      if (effDt <= 0) {
+        en.isMoving = false;
+        const resolved = this.resolveBuildingCollisions(en.x, en.y, en.radius);
+        const pad = en.radius + 24;
+        en.x = Math.max(pad, Math.min(ARENA_W - pad, resolved.x));
+        en.y = Math.max(pad, Math.min(ARENA_H - pad, resolved.y));
+        continue;
+      }
+
+      const tgt = this.pickInfiniteTargetForEnemy(en.x, en.y);
+      if (!tgt) {
+        en.isMoving = false;
+        continue;
+      }
+
+      const dx = tgt.x - en.x;
+      const dy = tgt.y - en.y;
+      const dist = Math.max(1, Math.hypot(dx, dy));
+      const angToTarget = Math.atan2(dy, dx);
+
+      // Update active ram
+      if (en.ramTimer > 0) {
+        en.ramTimer = Math.max(0, en.ramTimer - effDt);
+        const ramSpeed = en.type === 'g_t_3' ? 760 : en.type === 'astrojuggernaut' ? 780 : 680;
+        en.x += Math.cos(en.ramAngle) * ramSpeed * effDt;
+        en.y += Math.sin(en.ramAngle) * ramSpeed * effDt;
+        en.angle = en.ramAngle;
+        en.isMoving = true;
+        en.walkPhase += effDt * 18;
+        if (Math.random() < 0.65) {
+          this.spawnBurst(en.x, en.y, en.accentHex, 2);
+        }
+        // Ram smashes nearby buildings in path
+        for (const b of this.infiniteBuildings) {
+          if (!b.alive) continue;
+          const nearX = Math.max(b.x - b.width * 0.5, Math.min(b.x + b.width * 0.5, en.x));
+          const nearY = Math.max(b.y - b.height * 0.5, Math.min(b.y + b.height * 0.5, en.y));
+          if (Math.hypot(en.x - nearX, en.y - nearY) <= en.radius + 14) {
+            this.damageBuilding(b, 140 * effDt * 6, nearX, nearY);
+          }
+        }
+        if (!en.ramHitDone && dist <= en.radius + tgt.radius + 18) {
+          en.ramHitDone = true;
+          const ramDmg = en.type === 'g_t_3' ? 75 : en.type === 'triple_skibidi' ? 65 : 70;
+          this.damageInfiniteTarget(tgt, ramDmg, Math.cos(en.ramAngle) * 420, Math.sin(en.ramAngle) * 420, en.x, en.y);
+          this.sfx.explosion(0.32);
+          this.screenShake = Math.min(14, this.screenShake + 6);
+          en.ramTimer = 0;
+        }
+        const resolved = this.resolveBuildingCollisions(en.x, en.y, en.radius);
+        const pad = en.radius + 24;
+        en.x = Math.max(pad, Math.min(ARENA_W - pad, resolved.x));
+        en.y = Math.max(pad, Math.min(ARENA_H - pad, resolved.y));
+        continue;
+      }
+
+      if (en.ramWindup > 0) {
+        en.ramWindup = Math.max(0, en.ramWindup - effDt);
+        en.angle = angToTarget;
+        en.isMoving = false;
+        if (en.ramWindup <= 0) {
+          en.ramTimer = 0.52;
+          en.ramAngle = angToTarget;
+          en.ramHitDone = false;
+          this.sfx.dash();
+        }
+        continue;
+      }
+
+      // Active Scream (Infected UTSM: 2s, 65 dmg/sec = 13 per 0.2s tick)
+      if (en.screamTimer > 0) {
+        en.screamTimer = Math.max(0, en.screamTimer - effDt);
+        en.screamTick -= effDt;
+        en.castAnim = 1;
+        en.angle = angToTarget;
+        en.isMoving = true;
+        en.x += Math.cos(angToTarget) * en.speed * 0.75 * effDt;
+        en.y += Math.sin(angToTarget) * en.speed * 0.75 * effDt;
+        en.walkPhase += effDt * 9;
+        if (en.screamTick <= 0) {
+          en.screamTick = 0.2;
+          this.shockwaves.push({
+            x: en.x,
+            y: en.y,
+            radius: en.radius,
+            maxRadius: 340,
+            color: '#eab308',
+            life: 0.32,
+            maxLife: 0.32,
+          });
+          this.damageBuildingsInRadius(en.x, en.y, 330, 14);
+          if (dist <= 340 + tgt.radius) {
+            this.damageInfiniteTarget(tgt, 13, Math.cos(angToTarget) * 140, Math.sin(angToTarget) * 140, en.x, en.y);
+          }
+        }
+      }
+
+      // Active Lasers (G-T 1.0: 2 eye beams 5s 16dps; G-T 3.0: 6 beams 5s 35dps; Infected UTSM: 1 core beam 5s 30dps)
+      if (en.laserWindup > 0) {
+        en.laserWindup = Math.max(0, en.laserWindup - effDt);
+        en.laserAngle = angToTarget;
+        en.angle = angToTarget;
+        en.isMoving = false;
+        if (en.laserWindup <= 0) {
+          en.laserTimer = 5.0;
+          en.laserTick = 0.2;
+          this.sfx.laser(1.1);
+          const beamCount = en.type === 'g_t_3' ? 6 : en.type === 'g_t_1' ? 2 : 1;
+          const beamDps = en.type === 'g_t_3' ? 35 : en.type === 'infected_speakerman' ? 30 : en.type === 'g_t_1' ? 16 : 32;
+          const dmgPerTickPerBeam = (beamDps * 0.2) / beamCount;
+          const beamCol = en.type === 'scientist' ? '#ef4444' : en.type === 'g_t_3' ? '#fb923c' : '#facc15';
+          const beamW = en.type === 'infected_speakerman' ? 24 : en.type === 'g_t_3' ? 11 : 13;
+          for (let bi = 0; bi < beamCount; bi++) {
+            const spreadOff = beamCount === 1 ? 0 : beamCount === 2 ? (bi === 0 ? -0.14 : 0.14) : ((bi - 2.5) * 0.14);
+            this.spawnSustainedBeam({
+              fromPlayer: false,
+              emitterIndex: bi,
+              getOrigin: () => {
+                const live = this.infiniteEnemies.find((e) => e.id === en.id);
+                const sx = live ? live.x : en.x;
+                const sy = live ? live.y : en.y;
+                const sAng = live ? live.angle : en.angle;
+                const perp = sAng + Math.PI / 2;
+                const fwd = en.type === 'infected_speakerman' ? en.radius * 0.2 : en.radius * 0.45;
+                const lat = beamCount === 1 ? 0 : beamCount === 2 ? (bi === 0 ? -12 : 12) : (bi - 2.5) * 9;
+                return {
+                  x: sx + Math.cos(sAng) * fwd + Math.cos(perp) * lat,
+                  y: sy + Math.sin(sAng) * fwd + Math.sin(perp) * lat,
+                };
+              },
+              angle: angToTarget + spreadOff * 0.25,
+              length: 980,
+              width: beamW,
+              color: beamCol,
+              followOwnerAim: false,
+              trackRate: 1.55,
+              duration: 5.0,
+              ticks: 25,
+              damagePerTick: dmgPerTickPerBeam,
+              knockbackPerTick: 12,
+              infSourceId: en.id,
+            });
+          }
+        }
+        continue;
+      }
+
+      if (en.laserTimer > 0) {
+        en.laserTimer = Math.max(0, en.laserTimer - effDt);
+        const diff = Math.atan2(Math.sin(angToTarget - en.angle), Math.cos(angToTarget - en.angle));
+        en.angle += Math.sign(diff) * Math.min(Math.abs(diff), effDt * 2.2);
+        en.castAnim = 0.85;
+      }
+
+      // Movement toward target
+      const desiredRange =
+        en.type === 'large_rocket' ? 320 :
+        en.type === 'gman4' || en.type === 'scientist' ? 280 :
+        en.radius + tgt.radius + 14;
+      en.angle = angToTarget;
+      if (dist > desiredRange) {
+        const moveMult = en.laserTimer > 0 ? 0.35 : 1;
+        en.x += Math.cos(angToTarget) * en.speed * moveMult * effDt;
+        en.y += Math.sin(angToTarget) * en.speed * moveMult * effDt;
+        en.walkPhase += effDt * (en.radius < 32 ? 15 : 10);
+        en.isMoving = true;
+      } else {
+        en.isMoving = false;
+      }
+
+      // Solid separation between infinite enemies so hordes don't stack on one pixel
+      for (let j = 0; j < this.infiniteEnemies.length; j++) {
+        if (i === j) continue;
+        const other = this.infiniteEnemies[j];
+        const sdx = en.x - other.x;
+        const sdy = en.y - other.y;
+        const sdist = Math.hypot(sdx, sdy);
+        const minSep = (en.radius + other.radius) * 0.88;
+        if (sdist > 0 && sdist < minSep) {
+          const push = (minSep - sdist) * Math.min(1, effDt * 8) * 0.5;
+          en.x += (sdx / sdist) * push;
+          en.y += (sdy / sdist) * push;
+        }
+      }
+
+      const resolved = this.resolveBuildingCollisions(en.x, en.y, en.radius);
+      const pad = en.radius + 24;
+      en.x = Math.max(pad, Math.min(ARENA_W - pad, resolved.x));
+      en.y = Math.max(pad, Math.min(ARENA_H - pad, resolved.y));
+
+      // Melee Attacks
+      const meleeReach = en.radius + tgt.radius + 22;
+      if (dist <= meleeReach && en.meleeCd <= 0) {
+        if (en.type === 'skibidi_human') {
+          en.meleeCd = 1.0;
+          en.attackSwing = 1.0;
+          this.damageInfiniteTarget(tgt, 3, Math.cos(angToTarget) * 90, Math.sin(angToTarget) * 90, en.x, en.y);
+        } else if (en.type === 'giant_skibidi') {
+          en.meleeCd = 1.0;
+          en.attackSwing = 1.0;
+          this.damageInfiniteTarget(tgt, 8, Math.cos(angToTarget) * 180, Math.sin(angToTarget) * 180, en.x, en.y);
+        } else if (en.type === 'triple_skibidi') {
+          en.meleeCd = 2.0;
+          en.attackSwing = 1.0;
+          const dmg = en.phase >= 3 ? 25 : 20;
+          this.damageInfiniteTarget(tgt, dmg, Math.cos(angToTarget) * 240, Math.sin(angToTarget) * 240, en.x, en.y);
+          this.sfx.punch();
+        } else if (en.type === 'g_t_1') {
+          en.meleeCd = 1.2;
+          en.attackSwing = 1.0;
+          this.damageInfiniteTarget(tgt, 25, Math.cos(angToTarget) * 220, Math.sin(angToTarget) * 220, en.x, en.y);
+          this.sfx.punch();
+        } else if (en.type === 'g_t_3') {
+          en.meleeCd = 1.2;
+          en.attackSwing = 1.0;
+          this.damageInfiniteTarget(tgt, 35, Math.cos(angToTarget) * 280, Math.sin(angToTarget) * 280, en.x, en.y);
+          this.sfx.punch();
+        } else if (en.type === 'infected_speakerman') {
+          en.meleeCd = 1.0;
+          en.attackSwing = 1.0;
+          this.damageInfiniteTarget(tgt, 20, Math.cos(angToTarget) * 210, Math.sin(angToTarget) * 210, en.x, en.y);
+          this.sfx.punch();
+        } else if (en.type === 'skull') {
+          en.meleeCd = 0.65;
+          en.attackSwing = 1.0;
+          this.damageInfiniteTarget(tgt, 14, Math.cos(angToTarget) * 160, Math.sin(angToTarget) * 160, en.x, en.y);
+        } else {
+          en.meleeCd = 1.25;
+          en.attackSwing = 1.0;
+          const bDmg = en.type === 'astrojuggernaut' ? 42 : 28;
+          this.damageInfiniteTarget(tgt, bDmg, Math.cos(angToTarget) * 260, Math.sin(angToTarget) * 260, en.x, en.y);
+          this.sfx.punch();
+        }
+      }
+
+      // Special / Ranged Attacks
+      if (en.type === 'large_rocket' && en.specialCd <= 0 && dist <= 780) {
+        en.specialCd = 4.0;
+        en.castAnim = 1.0;
+        this.sfx.orb();
+        const perp = angToTarget + Math.PI / 2;
+        for (const side of [-1, 1] as const) {
+          const mx = en.x + Math.cos(perp) * side * (en.radius * 0.78) + Math.cos(angToTarget) * 18;
+          const my = en.y + Math.sin(perp) * side * (en.radius * 0.78) + Math.sin(angToTarget) * 18;
+          const rAng = Math.atan2(tgt.y - my, tgt.x - mx);
+          this.projectiles.push({
+            fromPlayer: false,
+            x: mx,
+            y: my,
+            vx: Math.cos(rAng) * 580,
+            vy: Math.sin(rAng) * 580,
+            radius: 11,
+            damage: 15,
+            knockback: 140,
+            color: '#65a30d',
+            coreColor: '#bef264',
+            life: 2.3,
+            splashRadius: 48,
+            kind: 'bolt',
+          });
+        }
+      } else if (en.type === 'triple_skibidi' && en.phase >= 3 && en.specialCd <= 0 && dist <= 650) {
+        en.specialCd = 6.0;
+        en.ramWindup = 0.55;
+        this.telegraphs.push({
+          x1: en.x,
+          y1: en.y,
+          x2: en.x + Math.cos(angToTarget) * 420,
+          y2: en.y + Math.sin(angToTarget) * 420,
+          color: '#ef4444',
+          life: 0.55,
+          maxLife: 0.55,
+        });
+      } else if (en.type === 'g_t_1' && en.specialCd <= 0 && dist <= 780 && en.laserTimer <= 0) {
+        en.specialCd = 8.0;
+        en.laserWindup = 0.55;
+        this.telegraphs.push({
+          x1: en.x,
+          y1: en.y,
+          x2: en.x + Math.cos(angToTarget) * 820,
+          y2: en.y + Math.sin(angToTarget) * 820,
+          color: '#facc15',
+          life: 0.55,
+          maxLife: 0.55,
+        });
+      } else if (en.type === 'g_t_3') {
+        if (en.specialCd <= 0 && dist <= 820 && en.laserTimer <= 0) {
+          en.specialCd = 10.0;
+          en.laserWindup = 0.6;
+          this.telegraphs.push({
+            x1: en.x,
+            y1: en.y,
+            x2: en.x + Math.cos(angToTarget) * 860,
+            y2: en.y + Math.sin(angToTarget) * 860,
+            color: '#fb923c',
+            life: 0.6,
+            maxLife: 0.6,
+          });
+        } else if (en.secondaryCd <= 0 && dist <= 680 && en.laserTimer <= 0) {
+          en.secondaryCd = 10.0;
+          en.ramWindup = 0.55;
+          this.telegraphs.push({
+            x1: en.x,
+            y1: en.y,
+            x2: en.x + Math.cos(angToTarget) * 460,
+            y2: en.y + Math.sin(angToTarget) * 460,
+            color: '#fb923c',
+            life: 0.55,
+            maxLife: 0.55,
+          });
+        }
+      } else if (en.type === 'infected_speakerman') {
+        if (en.secondaryCd <= 0 && dist <= 820) {
+          // 4 orbs: 2 per blaster cannon, 15 dmg each, 3.5s cd
+          en.secondaryCd = 3.5;
+          en.castAnim = 1.0;
+          this.sfx.orb();
+          const perp = angToTarget + Math.PI / 2;
+          for (const side of [-1, 1] as const) {
+            const bx = en.x + Math.cos(perp) * side * (en.radius * 0.92);
+            const by = en.y + Math.sin(perp) * side * (en.radius * 0.92);
+            for (const spread of [-0.08, 0.08] as const) {
+              const sAng = Math.atan2(tgt.y - by, tgt.x - bx) + spread;
+              this.projectiles.push({
+                fromPlayer: false,
+                x: bx + Math.cos(sAng) * 14,
+                y: by + Math.sin(sAng) * 14,
+                vx: Math.cos(sAng) * 690,
+                vy: Math.sin(sAng) * 690,
+                radius: 13,
+                damage: 15,
+                knockback: 130,
+                color: '#eab308',
+                coreColor: '#fef08a',
+                life: 2.2,
+                splashRadius: 42,
+                kind: 'orb',
+              });
+            }
+          }
+        } else if (en.specialCd <= 0 && dist <= 850 && en.laserTimer <= 0) {
+          // Yellow core laser 5s 30/s dmg, 12s cd
+          en.specialCd = 12.0;
+          en.laserWindup = 0.55;
+          this.telegraphs.push({
+            x1: en.x,
+            y1: en.y,
+            x2: en.x + Math.cos(angToTarget) * 860,
+            y2: en.y + Math.sin(angToTarget) * 860,
+            color: '#eab308',
+            life: 0.55,
+            maxLife: 0.55,
+          });
+        } else if (en.tertiaryCd <= 0 && dist <= 380) {
+          // Speaker Scream 2s 65/s dmg, 8s cd
+          en.tertiaryCd = 8.0;
+          en.screamTimer = 2.0;
+          en.screamTick = 0;
+          this.sfx.speakerWave();
+          this.spawnFloatingText(en.x, en.y - en.radius - 26, '🔊 УЛЬТРАЗВУК!', '#eab308', true);
+        }
+      } else if (en.type === 'skull' && en.specialCd <= 0 && dist <= 620) {
+        en.specialCd = 3.0;
+        en.castAnim = 1.0;
+        this.sfx.acid();
+        for (const spread of [-0.18, 0, 0.18]) {
+          const sAng = angToTarget + spread;
+          this.projectiles.push({
+            fromPlayer: false,
+            x: en.x + Math.cos(sAng) * 20,
+            y: en.y + Math.sin(sAng) * 20,
+            vx: Math.cos(sAng) * 540,
+            vy: Math.sin(sAng) * 540,
+            radius: 12,
+            damage: 14,
+            knockback: 90,
+            color: '#84cc16',
+            coreColor: '#ecfccb',
+            life: 1.9,
+            kind: 'acid',
+          });
+        }
+      } else if ((en.type === 'gman4' || en.type === 'scientist' || en.type === 'astrojuggernaut') && en.specialCd <= 0 && dist <= 820) {
+        if (en.type === 'astrojuggernaut') {
+          en.specialCd = 4.2;
+          en.castAnim = 1.0;
+          this.sfx.orb();
+          this.projectiles.push({
+            fromPlayer: false,
+            x: en.x + Math.cos(angToTarget) * 28,
+            y: en.y + Math.sin(angToTarget) * 28,
+            vx: Math.cos(angToTarget) * 650,
+            vy: Math.sin(angToTarget) * 650,
+            radius: 22,
+            damage: 38,
+            knockback: 260,
+            color: '#ef4444',
+            coreColor: '#ffffff',
+            life: 2.3,
+            splashRadius: 96,
+            kind: 'orb',
+          });
+          if (en.secondaryCd <= 0) {
+            en.secondaryCd = 7.5;
+            en.ramWindup = 0.55;
+          }
+        } else {
+          en.specialCd = 3.8;
+          en.castAnim = 1.0;
+          this.sfx.orb();
+          const orbCol = en.type === 'scientist' ? '#a3e635' : '#facc15';
+          for (const spread of [-0.14, 0, 0.14]) {
+            const sAng = angToTarget + spread;
+            this.projectiles.push({
+              fromPlayer: false,
+              x: en.x + Math.cos(sAng) * 24,
+              y: en.y + Math.sin(sAng) * 24,
+              vx: Math.cos(sAng) * 620,
+              vy: Math.sin(sAng) * 620,
+              radius: 14,
+              damage: 18,
+              knockback: 140,
+              color: orbCol,
+              coreColor: '#ffffff',
+              life: 2.2,
+              splashRadius: 50,
+              kind: 'orb',
+            });
+          }
+        }
+      }
+    }
+
+    // Check wave completion with short 1.2s breather
+    if (this.infiniteEnemies.length === 0) {
+      if (this.infiniteWaveTransitionTimer <= 0) {
+        const reward =
+          this.infiniteWave <= 5 ? 20 :
+          this.infiniteWave <= 10 ? 60 :
+          this.infiniteWave <= 20 ? 100 :
+          this.infiniteWave <= 29 ? 150 :
+          this.infiniteWave === 30 ? 500 : 1000;
+        this.awardInfiniteCoins(reward);
+        if (!this.coopDowned && this.pHp > 0) {
+          const healAmt = Math.round(this.pMaxHp * 0.2);
+          const prevHp = this.pHp;
+          this.pHp = Math.min(this.pMaxHp, this.pHp + healAmt);
+          const actualHeal = Math.max(0, Math.round(this.pHp - prevHp));
+          if (actualHeal > 0) {
+            this.spawnBurst(this.px, this.py, '#22c55e', 14);
+            this.spawnFloatingText(this.px, this.py - 54, `💚 +${actualHeal} ХП (20%)`, '#4ade80', true);
+          }
+        }
+        if (this.isCoopMode && this.isCoopHost && this.coopPeers.size > 0) {
+          this.onCoopEvent?.({ kind: 'coop_wave_heal', ratio: 0.2, wave: this.infiniteWave });
+        }
+        this.sfx.victory();
+        this.spawnFloatingText(
+          this.px,
+          this.py - 84,
+          `🏆 ВОЛНА ${this.infiniteWave} ПРОЙДЕНА! +${reward} 🪙`,
+          '#facc15',
+          true
+        );
+        this.emitHud();
+        this.infiniteWaveTransitionTimer = 1.2;
+      } else {
+        this.infiniteWaveTransitionTimer -= dt;
+        if (this.infiniteWaveTransitionTimer <= 0) {
+          this.infiniteWaveTransitionTimer = 0;
+          this.infiniteWave++;
+          const waveToSpawn = this.infiniteWave > 31 ? 31 : this.infiniteWave;
+          this.spawnInfiniteWave(waveToSpawn);
+          this.emitHud();
+        }
+      }
+    }
   }
 
   private applyDoomRedScreenDamage(amount: number) {
@@ -2118,6 +3370,25 @@ export class ArenaEngine {
     this.eAstroRedLaserCd = 3.2;
     this.eAstroRedLaserWindup = 0;
     this.eAstroTrailTimer = 0;
+    this.eInfectedPhase = 'phase1';
+    this.eInfectedCutsceneTimer = 0;
+    this.eInfectedFlyAngle = -Math.PI / 4;
+    this.eInfectedGt3Spawned = false;
+    this.eInfectedPunchAnim = 0;
+    this.eInfectedMeleeCd = 0.8;
+    this.eInfectedBlasterCd = 3.2;
+    this.eInfectedLaserCd = 9.0;
+    this.eInfectedLaserWindup = 0;
+    this.eInfectedLaserTimer = 0;
+    this.eInfectedScreamCd = 7.0;
+    this.eInfectedScreamTimer = 0;
+    this.eInfectedScreamTick = 0;
+    this.eInfectedRamCd = 8.0;
+    this.eInfectedRamWindup = 0;
+    this.eInfectedRamTimer = 0;
+    this.eInfectedRamAngle = this.eAngle;
+    this.eInfectedRamHitDone = false;
+    this.eInfectedTrailTimer = 0;
     this.resetDoomState(enemyId === 'watchman');
 
     this.sfx.dash();
@@ -2886,6 +4157,35 @@ export class ArenaEngine {
     if (typeof state.eAstroComboDashTimer === 'number') this.eAstroComboDashTimer = state.eAstroComboDashTimer;
     if (typeof state.eAstroComboWindup === 'number') this.eAstroComboWindup = state.eAstroComboWindup;
     if (typeof state.eAstroRedLaserWindup === 'number') this.eAstroRedLaserWindup = state.eAstroRedLaserWindup;
+    if (typeof state.eInfectedPhase === 'string') {
+      this.eInfectedPhase = state.eInfectedPhase as 'phase1' | 'cutscene' | 'phase2';
+    }
+    if (typeof state.eInfectedCutsceneTimer === 'number') this.eInfectedCutsceneTimer = state.eInfectedCutsceneTimer;
+    if (typeof state.eInfectedPunchAnim === 'number') this.eInfectedPunchAnim = state.eInfectedPunchAnim;
+    if (typeof state.eInfectedLaserTimer === 'number') this.eInfectedLaserTimer = state.eInfectedLaserTimer;
+    if (typeof state.eInfectedLaserWindup === 'number') this.eInfectedLaserWindup = state.eInfectedLaserWindup;
+    if (typeof state.eInfectedScreamTimer === 'number') this.eInfectedScreamTimer = state.eInfectedScreamTimer;
+    if (typeof state.eInfectedRamTimer === 'number') this.eInfectedRamTimer = state.eInfectedRamTimer;
+    if (typeof state.eInfectedRamWindup === 'number') this.eInfectedRamWindup = state.eInfectedRamWindup;
+    if (this.enemyId === 'infected_speakerman') {
+      this.eRadius =
+        this.eInfectedPhase === 'phase2' ||
+        (this.eInfectedPhase === 'cutscene' && this.eInfectedCutsceneTimer >= 2.25)
+          ? 54
+          : 58;
+    }
+    if (
+      this.enemyId === 'infected_speakerman' &&
+      this.eInfectedPhase === 'cutscene' &&
+      typeof state.ex === 'number' &&
+      typeof state.ey === 'number' &&
+      Math.hypot(state.ex - this.ex, state.ey - this.ey) > 520
+    ) {
+      this.ex = state.ex;
+      this.ey = state.ey;
+      this.coopBossTargetX = state.ex;
+      this.coopBossTargetY = state.ey;
+    }
     if (typeof state.allyActive === 'boolean') this.allyActive = state.allyActive;
     if (typeof state.allyEx === 'number') this.coopAllyTargetX = state.allyEx;
     if (typeof state.allyEy === 'number') this.coopAllyTargetY = state.allyEy;
@@ -2902,6 +4202,79 @@ export class ArenaEngine {
     }
     if (typeof state.allyLaserTimer === 'number') this.allyLaserTimer = state.allyLaserTimer;
     if (typeof state.allyLaserAngle === 'number') this.allyLaserAngle = state.allyLaserAngle;
+
+    if (this.isInfiniteMode && state.isInfinite) {
+      if (typeof state.infWave === 'number') {
+        this.infiniteWave = Math.max(1, state.infWave);
+      }
+      if (Array.isArray(state.infBuildings)) {
+        const prevMap = new Map(this.infiniteBuildings.map((b) => [b.id, b]));
+        this.infiniteBuildings = state.infBuildings.map((b: any) => {
+          const prev = prevMap.get(String(b.id));
+          return {
+            id: String(b.id),
+            kind: b.kind,
+            x: Number(b.x),
+            y: Number(b.y),
+            width: Number(b.width),
+            height: Number(b.height),
+            hp: Number(b.hp),
+            maxHp: Number(b.maxHp),
+            alive: Boolean(b.alive),
+            hitFlash: Math.max(prev?.hitFlash ?? 0, Number(b.hitFlash ?? 0)),
+          };
+        });
+      }
+      if (Array.isArray(state.infEnemies)) {
+        const prevMap = new Map(this.infiniteEnemies.map((e) => [e.id, e]));
+        const recentlyHitInf = performance.now() - this.coopLastLocalInfHitAt < 260;
+        this.infiniteEnemies = state.infEnemies.map((e: any) => {
+          const prev = prevMap.get(String(e.id));
+          const serverHp = Math.max(0, Number(e.hp ?? 0));
+          const hp = prev && recentlyHitInf && serverHp > prev.hp ? prev.hp : serverHp;
+          return {
+            id: String(e.id),
+            type: e.type as InfiniteEnemyRenderType,
+            name: String(e.name ?? ''),
+            x: prev ? prev.x : Number(e.x),
+            y: prev ? prev.y : Number(e.y),
+            targetX: Number(e.x),
+            targetY: Number(e.y),
+            vx: 0,
+            vy: 0,
+            angle: prev ? prev.angle : Number(e.angle ?? 0),
+            targetAngle: Number(e.angle ?? 0),
+            hp,
+            maxHp: Math.max(1, Number(e.maxHp ?? 100)),
+            radius: Number(e.radius ?? 40),
+            speed: Number(e.speed ?? 160),
+            accentHex: String(e.accentHex ?? '#f87171'),
+            coinReward: Number(e.coinReward ?? 0),
+            phase: Number(e.phase ?? 1),
+            walkPhase: Number(e.walkPhase ?? prev?.walkPhase ?? 0),
+            isMoving: Boolean(e.isMoving),
+            hitFlash: Math.max(prev?.hitFlash ?? 0, Number(e.hitFlash ?? 0)),
+            attackSwing: Math.max(prev?.attackSwing ?? 0, Number(e.attackSwing ?? 0)),
+            castAnim: Math.max(prev?.castAnim ?? 0, Number(e.castAnim ?? 0)),
+            meleeCd: 0,
+            specialCd: 0,
+            secondaryCd: 0,
+            tertiaryCd: 0,
+            laserTimer: Number(e.laserTimer ?? 0),
+            laserWindup: Number(e.laserWindup ?? 0),
+            laserAngle: Number(e.angle ?? 0),
+            laserTick: 0,
+            screamTimer: Number(e.screamTimer ?? 0),
+            screamTick: 0,
+            ramTimer: Number(e.ramTimer ?? 0),
+            ramWindup: Number(e.ramWindup ?? 0),
+            ramAngle: Number(e.angle ?? 0),
+            ramHitDone: false,
+          };
+        });
+      }
+      return;
+    }
 
     if (this.enemyId === 'watchman' && state.doom) {
       const d = state.doom;
@@ -2988,6 +4361,28 @@ export class ArenaEngine {
   public applyCoopEvent(fromId: string, event: any) {
     if (!this.isCoopMode || !this.running || !event) return;
     switch (event.kind) {
+      case 'coop_earn_coins': {
+        if (this.isCoopHost) break;
+        const amt = Math.max(0, Math.round(Number(event.amount || 0)));
+        if (amt > 0) {
+          this.onEarnCoins?.(amt);
+        }
+        break;
+      }
+      case 'coop_wave_heal': {
+        if (this.isCoopHost || !this.isInfiniteMode || this.coopDowned || this.pHp <= 0) break;
+        const ratio = Math.max(0, Math.min(1, Number(event.ratio ?? 0.2)));
+        const healAmt = Math.round(this.pMaxHp * ratio);
+        const prevHp = this.pHp;
+        this.pHp = Math.min(this.pMaxHp, this.pHp + healAmt);
+        const actualHeal = Math.max(0, Math.round(this.pHp - prevHp));
+        if (actualHeal > 0) {
+          this.spawnBurst(this.px, this.py, '#22c55e', 14);
+          this.spawnFloatingText(this.px, this.py - 54, `💚 +${actualHeal} ХП (20%)`, '#4ade80', true);
+          this.emitHud();
+        }
+        break;
+      }
       case 'coop_dmg': {
         if (!this.isCoopHost) break;
         const targetKey = String(event.targetKey || 'main') as TargetKey;
@@ -3079,13 +4474,22 @@ export class ArenaEngine {
           const ox = Number(d.ox ?? 0);
           const oy = Number(d.oy ?? 0);
           const fromAlly = Boolean(d.fromAlly);
+          const infId = typeof d.infId === 'string' ? d.infId : undefined;
+          const fallbackX = Number(d.x1 ?? this.ex);
+          const fallbackY = Number(d.y1 ?? this.ey);
           const beam: ActiveBeam = {
             fromPlayer: false,
             emitterIndex: Number(d.emitterIndex ?? 0),
-            getOrigin: () =>
-              fromAlly
+            infSourceId: infId,
+            getOrigin: () => {
+              if (infId) {
+                const live = this.infiniteEnemies.find((e) => e.id === infId);
+                return live ? { x: live.x + ox, y: live.y + oy } : { x: fallbackX, y: fallbackY };
+              }
+              return fromAlly
                 ? { x: this.allyEx + ox, y: this.allyEy + oy }
-                : { x: this.ex + ox, y: this.ey + oy },
+                : { x: this.ex + ox, y: this.ey + oy };
+            },
             angle: Number(d.angle ?? this.eAngle),
             length: Number(d.length ?? 950),
             width: Number(d.width ?? 14),
@@ -3222,6 +4626,9 @@ export class ArenaEngine {
             alive: Boolean(s.alive),
             isHost: Boolean(s.isHost),
           }));
+        }
+        if (typeof event.infiniteWave === 'number') {
+          this.infiniteWave = Math.max(1, Math.round(event.infiniteWave));
         }
         this.coopMatchEnded = true;
         this.finishBattle(outcome);
@@ -3376,7 +4783,20 @@ export class ArenaEngine {
     color: string
   ) {
     if (!this.running || this.coopMatchEnded) return;
+    if (targetKey.startsWith('inf:')) {
+      const id = targetKey.slice(4);
+      const en = this.infiniteEnemies.find((e) => e.id === id);
+      if (!en || en.hp <= 0) return;
+      en.hp = Math.max(0, en.hp - amount);
+      en.vx += kbx * 0.45;
+      en.vy += kby * 0.45;
+      en.hitFlash = 0.14;
+      this.spawnBurst(en.x, en.y, color, 5);
+      this.handleInfiniteEnemyPostDamage(en);
+      return;
+    }
     if (this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') return;
+    if (this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene') return;
 
     if (targetKey.startsWith('screen')) {
       if (!this.isWatchmanActiveBoss() || this.eDoomPhase !== 'cyan_stun') return;
@@ -3457,6 +4877,10 @@ export class ArenaEngine {
         if (!this.allyActive || this.allyHp <= 0) this.finishBattle('VICTORY');
         return;
       }
+      if (this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'phase1') {
+        this.startInfectedCutscene();
+        return;
+      }
       this.finishBattle('VICTORY');
     }
   }
@@ -3522,16 +4946,20 @@ export class ArenaEngine {
     for (const b of this.beams) {
       if (b.fromPlayer || this.coopSyncedHazards.has(b)) continue;
       this.coopSyncedHazards.add(b);
+      const infEn = b.infSourceId ? this.infiniteEnemies.find((e) => e.id === b.infSourceId) : undefined;
       const distMain = Math.hypot(b.x1 - this.ex, b.y1 - this.ey);
       const distAlly = this.allyActive ? Math.hypot(b.x1 - this.allyEx, b.y1 - this.allyEy) : Infinity;
-      const fromAlly = distAlly < distMain;
+      const fromAlly = !infEn && distAlly < distMain;
+      const originBaseX = infEn ? infEn.x : fromAlly ? this.allyEx : this.ex;
+      const originBaseY = infEn ? infEn.y : fromAlly ? this.allyEy : this.ey;
       this.onCoopEvent?.({
         kind: 'coop_hazard',
         hType: 'beam',
         data: {
           fromAlly,
-          ox: Math.round(b.x1 - (fromAlly ? this.allyEx : this.ex)),
-          oy: Math.round(b.y1 - (fromAlly ? this.allyEy : this.ey)),
+          infId: b.infSourceId,
+          ox: Math.round(b.x1 - originBaseX),
+          oy: Math.round(b.y1 - originBaseY),
           emitterIndex: b.emitterIndex,
           angle: Number(b.angle.toFixed(3)),
           length: Math.round(b.length),
@@ -3762,7 +5190,11 @@ export class ArenaEngine {
   public triggerSkill(slot: number, autoAimAtBoss = false) {
     if (!this.running) return;
     if (this.isCoopMode && this.coopDowned) return;
-    if ((this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') || this.pBruteCutsceneActive) return;
+    if (
+      (this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') ||
+      (this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene') ||
+      this.pBruteCutsceneActive
+    ) return;
     if (this.isDoomPlayerLocked()) return;
     if (this.charId === 'brute' && slot === 4 && this.pBruteAssistUsed) return;
     const activeSkills = this.getActiveSkillsForPlayer();
@@ -6168,8 +7600,8 @@ export class ArenaEngine {
           this.pGt5ArmTimer = 20.0;
           this.gt5ArmDrones = (['left', 'right'] as const).map((side, idx) => {
             const offAng = aimAngle + (idx === 0 ? -Math.PI * 0.45 : Math.PI * 0.45);
-            const sx = Math.max(70, Math.min(ARENA_W - 70, this.px + Math.cos(offAng) * 86));
-            const sy = Math.max(70, Math.min(ARENA_H - 70, this.py + Math.sin(offAng) * 86));
+            const sx = Math.max(80, Math.min(ARENA_W - 80, this.px + Math.cos(offAng) * 108));
+            const sy = Math.max(80, Math.min(ARENA_H - 80, this.py + Math.sin(offAng) * 108));
             return {
               id: this.nextGt5ArmDroneId++,
               side,
@@ -6179,7 +7611,7 @@ export class ArenaEngine {
               vy: 0,
               hp: 70,
               maxHp: 70,
-              radius: 26,
+              radius: 46,
               angle: aimAngle,
               hitFlash: 0,
               laserTick: 0,
@@ -6532,6 +7964,11 @@ export class ArenaEngine {
       s.y += s.vy * dt;
       s.vx *= damp;
       s.vy *= damp;
+      if (this.isInfiniteMode) {
+        const res = this.resolveBuildingCollisions(s.x, s.y, s.radius);
+        s.x = res.x;
+        s.y = res.y;
+      }
       const pad = s.radius + 24;
       s.x = Math.max(pad, Math.min(ARENA_W - pad, s.x));
       s.y = Math.max(pad, Math.min(ARENA_H - pad, s.y));
@@ -6865,6 +8302,11 @@ export class ArenaEngine {
       d.y += d.vy * dt;
       d.vx *= damp;
       d.vy *= damp;
+      if (this.isInfiniteMode) {
+        const res = this.resolveBuildingCollisions(d.x, d.y, d.radius);
+        d.x = res.x;
+        d.y = res.y;
+      }
       const pad = d.radius + 20;
       d.x = Math.max(pad, Math.min(ARENA_W - pad, d.x));
       d.y = Math.max(pad, Math.min(ARENA_H - pad, d.y));
@@ -7007,6 +8449,25 @@ export class ArenaEngine {
   }
 
   private getLivingTargets(): EnemyTarget[] {
+    if (this.isInfiniteMode) {
+      return this.infiniteEnemies
+        .filter((en) => en.hp > 0)
+        .map((en) => {
+          const fallbackEnemyId: EnemyId =
+            en.type === 'skull' || en.type === 'gman4' || en.type === 'scientist' || en.type === 'astrojuggernaut'
+              ? en.type
+              : 'gman4';
+          return {
+            key: `inf:${en.id}`,
+            enemyId: fallbackEnemyId,
+            color: en.accentHex,
+            x: en.x,
+            y: en.y,
+            radius: en.radius,
+            hp: en.hp,
+          };
+        });
+    }
     if (this.isSandboxMode) {
       if (this.sandboxEnemyKind === 'none') return [];
       if (this.sandboxEnemyKind === 'dummy' || this.sandboxEnemyKind === 'hero_dummy') {
@@ -7062,7 +8523,11 @@ export class ArenaEngine {
       }
     }
     const targets: EnemyTarget[] = [];
-    if (this.eHp > 0 && !(this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene')) {
+    if (
+      this.eHp > 0 &&
+      !(this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') &&
+      !(this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene')
+    ) {
       targets.push({
         key: 'main',
         enemyId: this.enemyId,
@@ -7088,7 +8553,7 @@ export class ArenaEngine {
   private getNearestLivingTarget(): EnemyTarget {
     const targets = this.getLivingTargets();
     if (targets.length === 0) {
-      if (this.isSandboxMode) {
+      if (this.isSandboxMode || this.isInfiniteMode) {
         return {
           key: 'main',
           enemyId: this.enemyId,
@@ -7131,6 +8596,10 @@ export class ArenaEngine {
       (this.eAstroComboWindup > 0 || this.eAstroComboDashTimer > 0);
     const astroLaserActive =
       this.enemyId === 'astroufo' && (this.eAstroLaserTimer > 0 || this.eAstroRedLaserWindup > 0);
+    const infectedGt3Active =
+      this.enemyId === 'infected_speakerman' &&
+      (this.eInfectedPhase === 'phase2' ||
+        (this.eInfectedPhase === 'cutscene' && this.eInfectedCutsceneTimer >= 2.25));
     return {
       angle: this.eAngle,
       time: this.time,
@@ -7147,6 +8616,7 @@ export class ArenaEngine {
         ) &&
         !(this.enemyId === 'detainer' && this.eDetainerLaserTimer > 0) &&
         !(this.enemyId === 'astroufo' && (this.eAstroPhase === 'cutscene' || this.eAstroComboWindup > 0 || this.eAstroRedLaserWindup > 0)) &&
+        !(this.enemyId === 'infected_speakerman' && (this.eInfectedLaserWindup > 0 || this.eInfectedRamWindup > 0 || (this.eInfectedPhase === 'cutscene' && this.eInfectedCutsceneTimer < 0.65))) &&
         !(this.enemyId === 'watchman' && (this.eDoomPhase !== 'combat' || this.eDoomSlamTimer > 0)),
       hitFlash: this.eHitFlash,
       shieldRatio: this.enemyId === 'astrojuggernaut' ? Math.max(0, Math.min(1, this.eShieldHp / 100)) : 0,
@@ -7157,14 +8627,17 @@ export class ArenaEngine {
             ? this.eJuggPunchAnim
             : this.enemyId === 'astroufo'
               ? this.eAstroPunchAnim
-              : this.enemyId === 'watchman'
-                ? this.eDoomSlashAnim
-                : 0,
+              : this.enemyId === 'infected_speakerman'
+                ? this.eInfectedPunchAnim
+                : this.enemyId === 'watchman'
+                  ? this.eDoomSlashAnim
+                  : 0,
       castAnim: this.eCastAnim,
       isDashing:
         this.eDashTimer > 0 ||
         this.eAstroComboDashTimer > 0 ||
         (this.enemyId === 'astrojuggernaut' && (this.eJuggRamTimer > 0 || this.eJuggMegaDashActive)) ||
+        (this.enemyId === 'infected_speakerman' && (this.eInfectedRamTimer > 0 || (this.eInfectedPhase === 'cutscene' && this.eInfectedCutsceneTimer >= 0.65 && this.eInfectedCutsceneTimer < 4.1))) ||
         (this.enemyId === 'skull' && this.eVomitWindup <= 0),
       teleportAlpha: this.eTeleportAlpha,
       acidTelegraph: this.eVomitWindup > 0 ? 1 - this.eVomitWindup / 0.78 : 0,
@@ -7177,8 +8650,13 @@ export class ArenaEngine {
               ? 1 - this.eJuggRamWindup / 0.6
               : this.enemyId === 'astrojuggernaut' && this.eJuggMegaDashWindup > 0
                 ? 1 - this.eJuggMegaDashWindup / 0.45
-                : 0,
-      laserWindup: gmanWindup,
+                : this.enemyId === 'infected_speakerman' && this.eInfectedRamWindup > 0
+                  ? 1 - this.eInfectedRamWindup / 0.55
+                  : 0,
+      laserWindup:
+        this.enemyId === 'infected_speakerman' && this.eInfectedLaserWindup > 0
+          ? Math.max(0, Math.min(1, 1 - this.eInfectedLaserWindup / 0.6))
+          : gmanWindup,
       detainerHeldOrbs: this.enemyId === 'detainer' && !this.eDetainerArmless ? this.eHeldOrbs : undefined,
       detainerLaserActive: this.enemyId === 'detainer' && !this.eDetainerArmless && this.eDetainerLaserTimer > 0,
       detainerArmless: this.enemyId === 'detainer' && this.eDetainerArmless,
@@ -7214,6 +8692,14 @@ export class ArenaEngine {
         this.enemyId === 'watchman' &&
         (this.eDoomPhase === 'red_lock' || this.eDoomPhase === 'red_doom'),
       doomIntroSmoke: this.enemyId === 'watchman' ? this.eDoomIntroSmoke : 0,
+      speakerSoundBlastProgress:
+        this.enemyId === 'infected_speakerman' && this.eInfectedScreamTimer > 0
+          ? Math.max(0, Math.min(1, 1 - this.eInfectedScreamTimer / 2.0))
+          : 0,
+      infectedGt3Phase: infectedGt3Active,
+      infectedLaserActive:
+        this.enemyId === 'infected_speakerman' &&
+        (this.eInfectedLaserTimer > 0 || this.eInfectedLaserWindup > 0),
     };
   }
 
@@ -7313,6 +8799,22 @@ export class ArenaEngine {
         }
       }
     }
+
+    if (this.isInfiniteMode) {
+      for (const b of this.infiniteBuildings) {
+        if (!b.alive) continue;
+        const nearX = Math.max(b.x - b.width * 0.5, Math.min(b.x + b.width * 0.5, this.px + Math.cos(angle) * (range * 0.4)));
+        const nearY = Math.max(b.y - b.height * 0.5, Math.min(b.y + b.height * 0.5, this.py + Math.sin(angle) * (range * 0.4)));
+        const distB = Math.hypot(nearX - this.px, nearY - this.py);
+        if (distB <= range + 16) {
+          const angToB = Math.atan2(nearY - this.py, nearX - this.px);
+          const diff = Math.abs(Math.atan2(Math.sin(angToB - angle), Math.cos(angToB - angle)));
+          if (diff <= 1.15 || distB < this.pRadius + 24) {
+            this.damageBuilding(b, damage, nearX, nearY);
+          }
+        }
+      }
+    }
   }
 
   private computeBeamEndpoints(b: ActiveBeam) {
@@ -7321,6 +8823,18 @@ export class ArenaEngine {
     b.y1 = origin.y;
     const rawEndX = b.x1 + Math.cos(b.angle) * b.length;
     const rawEndY = b.y1 + Math.sin(b.angle) * b.length;
+    b.hitBuildingId = undefined;
+
+    let bestBldgHit: { x: number; y: number; dist: number; building: InfiniteBuildingState } | null = null;
+    if (this.isInfiniteMode) {
+      for (const bldg of this.infiniteBuildings) {
+        if (!bldg.alive) continue;
+        const pt = this.segmentAabbHitPoint(b.x1, b.y1, rawEndX, rawEndY, bldg.x, bldg.y, bldg.width, bldg.height);
+        if (pt && (!bestBldgHit || pt.dist < bestBldgHit.dist)) {
+          bestBldgHit = { x: pt.x, y: pt.y, dist: pt.dist, building: bldg };
+        }
+      }
+    }
 
     if (b.fromPlayer) {
       let bestHit: { x: number; y: number; dist: number; target: EnemyTarget } | null = null;
@@ -7341,12 +8855,20 @@ export class ArenaEngine {
           }
         }
       }
+      if (bestBldgHit && (!bestHit || bestBldgHit.dist < bestHit.dist)) {
+        b.hitting = true;
+        b.hitBuildingId = bestBldgHit.building.id;
+        b.x2 = bestBldgHit.x;
+        b.y2 = bestBldgHit.y;
+        return;
+      }
       if (bestHit) {
         b.hitting = true;
         if (
           bestHit.target.enemyId === 'detainer' &&
           !(bestHit.target.key === 'main' && this.eDetainerArmless) &&
-          !b.uncatchableByDetainer
+          !b.uncatchableByDetainer &&
+          !this.isInfiniteMode
         ) {
           const claws =
             bestHit.target.key === 'ally'
@@ -7379,7 +8901,7 @@ export class ArenaEngine {
             }
           }
         }
-        if (bestArmHit) {
+        if (bestArmHit && (!bestBldgHit || bestArmHit.dist < bestBldgHit.dist)) {
           b.hitting = true;
           b.hitArmDroneId = bestArmHit.drone.id;
           b.x2 = bestArmHit.x;
@@ -7399,7 +8921,7 @@ export class ArenaEngine {
             }
           }
         }
-        if (bestSummonHit) {
+        if (bestSummonHit && (!bestBldgHit || bestSummonHit.dist < bestBldgHit.dist)) {
           b.hitting = true;
           b.hitSummonId = bestSummonHit.summon.id;
           b.x2 = bestSummonHit.x;
@@ -7417,7 +8939,13 @@ export class ArenaEngine {
         this.py,
         this.getPlayerHitRadius() + 8
       );
-      if (hitPt) {
+      const hitPlayerDist = hitPt ? Math.hypot(hitPt.x - b.x1, hitPt.y - b.y1) : Infinity;
+      if (bestBldgHit && bestBldgHit.dist < hitPlayerDist) {
+        b.hitting = true;
+        b.hitBuildingId = bestBldgHit.building.id;
+        b.x2 = bestBldgHit.x;
+        b.y2 = bestBldgHit.y;
+      } else if (hitPt) {
         b.hitting = true;
         if (this.isPlayerAbsorbingLasers()) {
           const absorbPt = this.getLaserAbsorbPoint();
@@ -7453,6 +8981,7 @@ export class ArenaEngine {
     slowAmount?: number;
     infinite?: boolean;
     tag?: string;
+    infSourceId?: string;
   }) {
     const beam: ActiveBeam = {
       fromPlayer: opts.fromPlayer,
@@ -7480,6 +9009,7 @@ export class ArenaEngine {
       slowAmount: opts.slowAmount,
       infinite: opts.infinite,
       tag: opts.tag,
+      infSourceId: opts.infSourceId,
     };
     if (this.autoAim && beam.fromPlayer && beam.followOwnerAim) {
       const origin = beam.getOrigin();
@@ -7841,6 +9371,71 @@ export class ArenaEngine {
     this.emitHud();
   }
 
+  private startInfectedCutscene() {
+    this.pBruteCutsceneActive = false;
+    this.eInfectedPhase = 'cutscene';
+    this.eInfectedCutsceneTimer = 0;
+    this.eInfectedGt3Spawned = false;
+    const dx = this.ex - this.px;
+    const dy = this.ey - this.py;
+    this.eInfectedFlyAngle = Math.hypot(dx, dy) > 12 ? Math.atan2(dy, dx) : -Math.PI / 4;
+    this.eHp = 0;
+    this.evx = 0;
+    this.evy = 0;
+    this.eDashTimer = 0;
+    this.eInfectedPunchAnim = 0;
+    this.eInfectedLaserWindup = 0;
+    this.eInfectedLaserTimer = 0;
+    this.eInfectedScreamTimer = 0;
+    this.eInfectedScreamTick = 0;
+    this.eInfectedRamWindup = 0;
+    this.eInfectedRamTimer = 0;
+    this.eInfectedRamHitDone = false;
+    this.eInfectedTrailTimer = 0;
+    this.pDashTimer = 0;
+    this.pFlameTimer = 0;
+    this.pTitanHammerSpinTimer = 0;
+    this.pSoundScreenTimer = 0;
+    this.pExecScytheLaserWindup = 0;
+    this.pExecScytheLaserTimer = 0;
+    this.pExecScytheSpinTimer = 0;
+    this.pExecEnergyBlockActive = false;
+    if (!this.pExecScytheBroken) {
+      this.pExecScytheFlightState = 'held';
+    }
+    this.pTvmanSpinTimer = 0;
+    this.pTvmanScreenTimer = 0;
+    this.sfx.stopTvScreen(0.12);
+    this.pTvmanCoreLaserTimer = 0;
+    this.pInjuredAbsorbActive = false;
+    this.pInjuredAbsorbTime = 0;
+    this.pTvmanSlamTimer = 0;
+    this.pTvmanPortalTimer = 0;
+    this.pTvmanScreenFreezeMainTimer = 0;
+    this.pTvmanScreenFreezeAllyTimer = 0;
+    this.pTvmanScreenSlowMainTimer = 0;
+    this.pTvmanScreenSlowAllyTimer = 0;
+
+    this.projectiles = [];
+    this.beams = [];
+    this.telegraphs = [];
+    this.slashes = [];
+
+    this.sfx.explosion(0.38);
+    this.screenShake = 15;
+    this.spawnBurst(this.ex, this.ey, '#eab308', 28);
+    this.shockwaves.push({
+      x: this.ex,
+      y: this.ey,
+      radius: 22,
+      maxRadius: 220,
+      color: '#eab308',
+      life: 0.45,
+      maxLife: 0.45,
+    });
+    this.emitHud();
+  }
+
   private damageTarget(
     targetKey: TargetKey,
     amount: number,
@@ -7852,6 +9447,37 @@ export class ArenaEngine {
   ) {
     if (!this.running) return;
     if (!this.isPvpMode && this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') return;
+    if (!this.isPvpMode && this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene') return;
+
+    if (targetKey.startsWith('inf:')) {
+      const id = targetKey.slice(4);
+      const en = this.infiniteEnemies.find((e) => e.id === id);
+      if (!en || en.hp <= 0) return;
+      if (this.charId === 'clockman' && this.pClockTimeStopTimer > 0 && !options?.bypassTimeStop) {
+        amount *= 0.5;
+      }
+      en.hp = Math.max(0, en.hp - amount);
+      this.damageDealt += amount;
+      en.hitFlash = 0.14;
+      this.screenShake = Math.min(12, this.screenShake + 3.5);
+      this.sfx.hit();
+      this.spawnFloatingText(
+        en.x + (Math.random() - 0.5) * 28,
+        en.y - en.radius - 12,
+        `-${Math.round(amount)}`,
+        color
+      );
+      this.spawnBurst(en.x, en.y, color, 8);
+      if (this.isCoopMode && !this.isCoopHost) {
+        this.coopLastLocalInfHitAt = performance.now();
+        this.onCoopEvent?.({ kind: 'coop_dmg', targetKey, amount, kbx, kby, color });
+        return;
+      }
+      en.vx += kbx;
+      en.vy += kby;
+      this.handleInfiniteEnemyPostDamage(en);
+      return;
+    }
 
     // Watch Man Of Doom floating screens (175 HP each, breakable during 15s cyan beam stun)
     if (targetKey.startsWith('screen')) {
@@ -8090,6 +9716,10 @@ export class ArenaEngine {
         if (!this.allyActive || this.allyHp <= 0) {
           this.finishBattle('VICTORY');
         }
+        return;
+      }
+      if (!isSandboxDummy && this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'phase1') {
+        this.startInfectedCutscene();
         return;
       }
       this.finishBattle('VICTORY');
@@ -8385,6 +10015,7 @@ export class ArenaEngine {
           kind: 'coop_match_end',
           outcome,
           scoreboard: coopScoreboard,
+          infiniteWave: this.isInfiniteMode ? this.infiniteWave : undefined,
         });
       } else {
         coopScoreboard = this.coopFinalScoreboard ?? this.buildCoopScoreboard();
@@ -8411,9 +10042,11 @@ export class ArenaEngine {
     this.onBattleEnd({
       outcome,
       charId: this.charId,
-      enemyId: this.isPvpMode ? undefined : this.enemyId,
+      enemyId: this.isPvpMode || this.isInfiniteMode ? undefined : this.enemyId,
       pvpOpponentName: this.isPvpMode ? this.pvpOpponentName : undefined,
       pvpOpponentCharId: this.isPvpMode ? this.pvpOpponentCharId : undefined,
+      isInfinite: this.isInfiniteMode || undefined,
+      infiniteWaveReached: this.isInfiniteMode ? this.infiniteWave : undefined,
       isCoop: this.isCoopMode || undefined,
       coopPlayerCount: this.isCoopMode ? this.coopInitialPlayerCount : undefined,
       coopBossMult: this.isCoopMode ? this.coopBossHpMult : undefined,
@@ -8501,6 +10134,7 @@ export class ArenaEngine {
     const doomCutscene = this.isDoomFullCutscene();
     const inCutscene =
       (this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') ||
+      (this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene') ||
       this.pBruteCutsceneActive ||
       doomCutscene;
     if (!inCutscene) {
@@ -8600,6 +10234,7 @@ export class ArenaEngine {
     this.allyPunchCd = Math.max(0, this.allyPunchCd - dt);
     this.eAstroPunchAnim = Math.max(0, this.eAstroPunchAnim - dt * 3.8);
     this.eAstroBlasterAnim = Math.max(0, this.eAstroBlasterAnim - dt * 2.8);
+    this.eInfectedPunchAnim = Math.max(0, this.eInfectedPunchAnim - dt * 3.8);
     this.eVomitSprayTimer = Math.max(0, this.eVomitSprayTimer - dt);
     this.eTeleportAlpha = Math.min(1, this.eTeleportAlpha + dt * 2.5);
 
@@ -8716,7 +10351,8 @@ export class ArenaEngine {
       this.pGt5MissMeTimer <= 0 &&
       this.gt5ArmDrones.some((d) => d.hp > 0) &&
       !(this.enemyId === 'watchman' && this.eDoomPhase !== 'combat') &&
-      !(this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene');
+      !(this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') &&
+      !(this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene');
 
     const pickNearestGt5ArmDrone = (): Gt5ArmDrone | null => {
       let best: Gt5ArmDrone | null = null;
@@ -8736,7 +10372,8 @@ export class ArenaEngine {
       !this.isPvpMode &&
       this.mafiaSummons.length > 0 &&
       !(this.enemyId === 'watchman' && this.eDoomPhase !== 'combat') &&
-      !(this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene');
+      !(this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') &&
+      !(this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene');
 
     const pickNearestMafiaSummon = (): MafiaSummon | null => {
       let best: MafiaSummon | null = null;
@@ -8754,6 +10391,28 @@ export class ArenaEngine {
 
     if (this.pBruteCutsceneActive) {
       this.updateBruteCutscene(dt);
+    } else if (this.isInfiniteMode) {
+      if (this.isCoopMode && !this.isCoopHost) {
+        const eLerp = 1 - Math.pow(0.00008, dt);
+        for (const b of this.infiniteBuildings) {
+          b.hitFlash = Math.max(0, b.hitFlash - dt);
+        }
+        for (const en of this.infiniteEnemies) {
+          en.x += (en.targetX - en.x) * eLerp;
+          en.y += (en.targetY - en.y) * eLerp;
+          const aDiff = Math.atan2(Math.sin(en.targetAngle - en.angle), Math.cos(en.targetAngle - en.angle));
+          en.angle += aDiff * eLerp;
+          en.hitFlash = Math.max(0, en.hitFlash - dt);
+          en.attackSwing = Math.max(0, en.attackSwing - dt * 3.8);
+          en.castAnim = Math.max(0, en.castAnim - dt * 3.2);
+          en.walkPhase += dt * (en.isMoving ? 10 : 0);
+        }
+      } else {
+        this.updateInfiniteMode(dt);
+        if (this.isCoopMode && this.isCoopHost) {
+          this.broadcastNewCoopEnemyHazards();
+        }
+      }
     } else if (this.isCoopMode && !this.isCoopHost) {
       // Guest smoothly interpolates authoritative boss & ally from host
       const bLerp = 1 - Math.pow(0.00008, dt);
@@ -8844,7 +10503,10 @@ export class ArenaEngine {
         const target = this.pickCoopBossTarget();
         if (!target) {
           // All alive players are invisible or downed
-          if (this.eDetainerCutsceneTimer > 0) {
+          if (
+            this.eDetainerCutsceneTimer > 0 ||
+            (this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene')
+          ) {
             this.updateBoss(dt);
           } else {
             this.eGeneralStunTimer = Math.max(0, this.eGeneralStunTimer - dt);
@@ -9032,108 +10694,160 @@ export class ArenaEngine {
         this.coopBossSyncTimer += dt;
         if (this.coopBossSyncTimer >= 0.05) {
           this.coopBossSyncTimer = 0;
-          this.onCoopBossSync?.({
-            ex: Math.round(this.ex),
-            ey: Math.round(this.ey),
-            eAngle: Number(this.eAngle.toFixed(3)),
-            eHp: Math.round(this.eHp),
-            eMaxHp: this.eMaxHp,
-            eShieldHp: Math.round(this.eShieldHp),
-            eHitFlash: Number(this.eHitFlash.toFixed(2)),
-            eCastAnim: Number(this.eCastAnim.toFixed(2)),
-            eTeleportAlpha: Number(this.eTeleportAlpha.toFixed(2)),
-            eDashTimer: Number(this.eDashTimer.toFixed(2)),
-            eChargeWindup: Number(this.eChargeWindup.toFixed(2)),
-            eVomitSprayTimer: Number(this.eVomitSprayTimer.toFixed(2)),
-            eDetainerPunchAnim: Number(this.eDetainerPunchAnim.toFixed(2)),
-            eDetainerLaserTimer: Number(this.eDetainerLaserTimer.toFixed(2)),
-            eDetainerLaserAngle: Number(this.eDetainerLaserAngle.toFixed(3)),
-            eDetainerArmless: this.eDetainerArmless,
-            eDetainerCutsceneTimer: Number(this.eDetainerCutsceneTimer.toFixed(2)),
-            eDetainerRedEyeLaserTimer: Number(this.eDetainerRedEyeLaserTimer.toFixed(2)),
-            eDetainerRedEyeLaserAngle: Number(this.eDetainerRedEyeLaserAngle.toFixed(3)),
-            eJuggLaserTimer: Number(this.eJuggLaserTimer.toFixed(2)),
-            eJuggEyeLaserAngle: Number(this.eJuggEyeLaserAngle.toFixed(3)),
-            eJuggSpinTimer: Number(this.eJuggSpinTimer.toFixed(2)),
-            eJuggPunchAnim: Number(this.eJuggPunchAnim.toFixed(2)),
-            eJuggMegaShotAnim: Number(this.eJuggMegaShotAnim.toFixed(2)),
-            eJuggRamTimer: Number(this.eJuggRamTimer.toFixed(2)),
-            eJuggMegaDashActive: this.eJuggMegaDashActive,
-            eJuggStunTimer: Number(this.eJuggStunTimer.toFixed(2)),
-            eCharmedTimer: Number(this.eCharmedTimer.toFixed(2)),
-            eClockFreezeTimer: Number(this.eClockFreezeTimer.toFixed(2)),
-            eAstroPhase: this.eAstroPhase,
-            eAstroCutsceneTimer: Number(this.eAstroCutsceneTimer.toFixed(2)),
-            eAstroFallProgress: Number(this.eAstroFallProgress.toFixed(2)),
-            eAstroPunchAnim: Number(this.eAstroPunchAnim.toFixed(2)),
-            eAstroBlasterAnim: Number(this.eAstroBlasterAnim.toFixed(2)),
-            eAstroLaserTimer: Number(this.eAstroLaserTimer.toFixed(2)),
-            eAstroComboDashTimer: Number(this.eAstroComboDashTimer.toFixed(2)),
-            eAstroComboWindup: Number(this.eAstroComboWindup.toFixed(2)),
-            eAstroRedLaserWindup: Number(this.eAstroRedLaserWindup.toFixed(2)),
-            allyActive: this.allyActive,
-            allyEx: Math.round(this.allyEx),
-            allyEy: Math.round(this.allyEy),
-            allyAngle: Number(this.allyAngle.toFixed(3)),
-            allyHp: Math.round(this.allyHp),
-            allyMaxHp: this.allyMaxHp,
-            allyHitFlash: Number(this.allyHitFlash.toFixed(2)),
-            allyLaserTimer: Number(this.allyLaserTimer.toFixed(2)),
-            allyLaserAngle: Number(this.allyLaserAngle.toFixed(3)),
-            ...(this.enemyId === 'watchman'
-              ? {
-                  doom: {
-                    phase: this.eDoomPhase,
-                    phaseTimer: Number(this.eDoomPhaseTimer.toFixed(2)),
-                    introSmoke: Number(this.eDoomIntroSmoke.toFixed(2)),
-                    introOrb: this.eDoomIntroOrb.active
-                      ? {
-                          active: true,
-                          x: Math.round(this.eDoomIntroOrb.x),
-                          y: Math.round(this.eDoomIntroOrb.y),
-                          vx: Math.round(this.eDoomIntroOrb.vx),
-                          vy: Math.round(this.eDoomIntroOrb.vy),
-                          dist: Math.round(this.eDoomIntroOrb.dist),
-                          maxDist: Math.round(this.eDoomIntroOrb.maxDist),
-                        }
-                      : null,
-                    slashAnim: Number(this.eDoomSlashAnim.toFixed(2)),
-                    slamTimer: Number(this.eDoomSlamTimer.toFixed(2)),
-                    slamX: Math.round(this.eDoomSlamX),
-                    slamY: Math.round(this.eDoomSlamY),
-                    slamRadius: this.eDoomSlamRadius,
-                    blasterAnim: Number(this.eDoomBlasterAnim.toFixed(2)),
-                    coreAnim: Number(this.eDoomCoreAnim.toFixed(2)),
-                    swordGlow: Number(this.eDoomSwordGlow.toFixed(2)),
-                    swordState: this.eDoomSwordState,
-                    swordX: Math.round(this.eDoomSwordX),
-                    swordY: Math.round(this.eDoomSwordY),
-                    swordAngle: Number(this.eDoomSwordAngle.toFixed(3)),
-                    cyanOriginX: Math.round(this.eDoomCyanOriginX),
-                    cyanOriginY: Math.round(this.eDoomCyanOriginY),
-                    outroUfoX: Math.round(this.eDoomOutroUfoX),
-                    outroUfoY: Math.round(this.eDoomOutroUfoY),
-                    outroUfoAngle: Number(this.eDoomOutroUfoAngle.toFixed(3)),
-                    outroDetX: Math.round(this.eDoomOutroDetX),
-                    outroDetY: Math.round(this.eDoomOutroDetY),
-                    outroDetAngle: Number(this.eDoomOutroDetAngle.toFixed(3)),
-                    outroLaserActive: this.eDoomOutroLaserActive,
-                    slamCraterTimer: Number(this.eDoomSlamCraterTimer.toFixed(2)),
-                    slamCraterX: Math.round(this.eDoomSlamCraterX),
-                    slamCraterY: Math.round(this.eDoomSlamCraterY),
-                    finaleTriggered: this.eDoomFinaleTriggered,
-                    screens: this.eDoomScreens.map((sc) => ({
-                      x: Math.round(sc.x),
-                      y: Math.round(sc.y),
-                      hp: Math.round(sc.hp),
-                      maxHp: sc.maxHp,
-                      alive: sc.alive,
-                      hitFlash: Number(sc.hitFlash.toFixed(2)),
-                    })),
-                  },
-                }
-              : {}),
-          });
+          if (this.isInfiniteMode) {
+            this.onCoopBossSync?.({
+              isInfinite: true,
+              infWave: this.infiniteWave,
+              infBuildings: this.infiniteBuildings.map((b) => ({
+                id: b.id,
+                kind: b.kind,
+                x: b.x,
+                y: b.y,
+                width: b.width,
+                height: b.height,
+                hp: Math.round(b.hp),
+                maxHp: b.maxHp,
+                alive: b.alive,
+                hitFlash: Number(b.hitFlash.toFixed(2)),
+              })),
+              infEnemies: this.infiniteEnemies.map((e) => ({
+                id: e.id,
+                type: e.type,
+                name: e.name,
+                x: Math.round(e.x),
+                y: Math.round(e.y),
+                angle: Number(e.angle.toFixed(2)),
+                hp: Math.round(e.hp),
+                maxHp: e.maxHp,
+                radius: e.radius,
+                speed: e.speed,
+                accentHex: e.accentHex,
+                coinReward: e.coinReward,
+                phase: e.phase,
+                walkPhase: Number(e.walkPhase.toFixed(2)),
+                isMoving: e.isMoving,
+                hitFlash: Number(e.hitFlash.toFixed(2)),
+                attackSwing: Number(e.attackSwing.toFixed(2)),
+                castAnim: Number(e.castAnim.toFixed(2)),
+                laserTimer: Number(e.laserTimer.toFixed(2)),
+                laserWindup: Number(e.laserWindup.toFixed(2)),
+                screamTimer: Number(e.screamTimer.toFixed(2)),
+                ramTimer: Number(e.ramTimer.toFixed(2)),
+                ramWindup: Number(e.ramWindup.toFixed(2)),
+              })),
+            });
+          } else {
+            this.onCoopBossSync?.({
+              ex: Math.round(this.ex),
+              ey: Math.round(this.ey),
+              eAngle: Number(this.eAngle.toFixed(3)),
+              eHp: Math.round(this.eHp),
+              eMaxHp: this.eMaxHp,
+              eShieldHp: Math.round(this.eShieldHp),
+              eHitFlash: Number(this.eHitFlash.toFixed(2)),
+              eCastAnim: Number(this.eCastAnim.toFixed(2)),
+              eTeleportAlpha: Number(this.eTeleportAlpha.toFixed(2)),
+              eDashTimer: Number(this.eDashTimer.toFixed(2)),
+              eChargeWindup: Number(this.eChargeWindup.toFixed(2)),
+              eVomitSprayTimer: Number(this.eVomitSprayTimer.toFixed(2)),
+              eDetainerPunchAnim: Number(this.eDetainerPunchAnim.toFixed(2)),
+              eDetainerLaserTimer: Number(this.eDetainerLaserTimer.toFixed(2)),
+              eDetainerLaserAngle: Number(this.eDetainerLaserAngle.toFixed(3)),
+              eDetainerArmless: this.eDetainerArmless,
+              eDetainerCutsceneTimer: Number(this.eDetainerCutsceneTimer.toFixed(2)),
+              eDetainerRedEyeLaserTimer: Number(this.eDetainerRedEyeLaserTimer.toFixed(2)),
+              eDetainerRedEyeLaserAngle: Number(this.eDetainerRedEyeLaserAngle.toFixed(3)),
+              eJuggLaserTimer: Number(this.eJuggLaserTimer.toFixed(2)),
+              eJuggEyeLaserAngle: Number(this.eJuggEyeLaserAngle.toFixed(3)),
+              eJuggSpinTimer: Number(this.eJuggSpinTimer.toFixed(2)),
+              eJuggPunchAnim: Number(this.eJuggPunchAnim.toFixed(2)),
+              eJuggMegaShotAnim: Number(this.eJuggMegaShotAnim.toFixed(2)),
+              eJuggRamTimer: Number(this.eJuggRamTimer.toFixed(2)),
+              eJuggMegaDashActive: this.eJuggMegaDashActive,
+              eJuggStunTimer: Number(this.eJuggStunTimer.toFixed(2)),
+              eCharmedTimer: Number(this.eCharmedTimer.toFixed(2)),
+              eClockFreezeTimer: Number(this.eClockFreezeTimer.toFixed(2)),
+              eAstroPhase: this.eAstroPhase,
+              eAstroCutsceneTimer: Number(this.eAstroCutsceneTimer.toFixed(2)),
+              eAstroFallProgress: Number(this.eAstroFallProgress.toFixed(2)),
+              eAstroPunchAnim: Number(this.eAstroPunchAnim.toFixed(2)),
+              eAstroBlasterAnim: Number(this.eAstroBlasterAnim.toFixed(2)),
+              eAstroLaserTimer: Number(this.eAstroLaserTimer.toFixed(2)),
+              eAstroComboDashTimer: Number(this.eAstroComboDashTimer.toFixed(2)),
+              eAstroComboWindup: Number(this.eAstroComboWindup.toFixed(2)),
+              eAstroRedLaserWindup: Number(this.eAstroRedLaserWindup.toFixed(2)),
+              eInfectedPhase: this.eInfectedPhase,
+              eInfectedCutsceneTimer: Number(this.eInfectedCutsceneTimer.toFixed(2)),
+              eInfectedPunchAnim: Number(this.eInfectedPunchAnim.toFixed(2)),
+              eInfectedLaserTimer: Number(this.eInfectedLaserTimer.toFixed(2)),
+              eInfectedLaserWindup: Number(this.eInfectedLaserWindup.toFixed(2)),
+              eInfectedScreamTimer: Number(this.eInfectedScreamTimer.toFixed(2)),
+              eInfectedRamTimer: Number(this.eInfectedRamTimer.toFixed(2)),
+              eInfectedRamWindup: Number(this.eInfectedRamWindup.toFixed(2)),
+              allyActive: this.allyActive,
+              allyEx: Math.round(this.allyEx),
+              allyEy: Math.round(this.allyEy),
+              allyAngle: Number(this.allyAngle.toFixed(3)),
+              allyHp: Math.round(this.allyHp),
+              allyMaxHp: this.allyMaxHp,
+              allyHitFlash: Number(this.allyHitFlash.toFixed(2)),
+              allyLaserTimer: Number(this.allyLaserTimer.toFixed(2)),
+              allyLaserAngle: Number(this.allyLaserAngle.toFixed(3)),
+              ...(this.enemyId === 'watchman'
+                ? {
+                    doom: {
+                      phase: this.eDoomPhase,
+                      phaseTimer: Number(this.eDoomPhaseTimer.toFixed(2)),
+                      introSmoke: Number(this.eDoomIntroSmoke.toFixed(2)),
+                      introOrb: this.eDoomIntroOrb.active
+                        ? {
+                            active: true,
+                            x: Math.round(this.eDoomIntroOrb.x),
+                            y: Math.round(this.eDoomIntroOrb.y),
+                            vx: Math.round(this.eDoomIntroOrb.vx),
+                            vy: Math.round(this.eDoomIntroOrb.vy),
+                            dist: Math.round(this.eDoomIntroOrb.dist),
+                            maxDist: Math.round(this.eDoomIntroOrb.maxDist),
+                          }
+                        : null,
+                      slashAnim: Number(this.eDoomSlashAnim.toFixed(2)),
+                      slamTimer: Number(this.eDoomSlamTimer.toFixed(2)),
+                      slamX: Math.round(this.eDoomSlamX),
+                      slamY: Math.round(this.eDoomSlamY),
+                      slamRadius: this.eDoomSlamRadius,
+                      blasterAnim: Number(this.eDoomBlasterAnim.toFixed(2)),
+                      coreAnim: Number(this.eDoomCoreAnim.toFixed(2)),
+                      swordGlow: Number(this.eDoomSwordGlow.toFixed(2)),
+                      swordState: this.eDoomSwordState,
+                      swordX: Math.round(this.eDoomSwordX),
+                      swordY: Math.round(this.eDoomSwordY),
+                      swordAngle: Number(this.eDoomSwordAngle.toFixed(3)),
+                      cyanOriginX: Math.round(this.eDoomCyanOriginX),
+                      cyanOriginY: Math.round(this.eDoomCyanOriginY),
+                      outroUfoX: Math.round(this.eDoomOutroUfoX),
+                      outroUfoY: Math.round(this.eDoomOutroUfoY),
+                      outroUfoAngle: Number(this.eDoomOutroUfoAngle.toFixed(3)),
+                      outroDetX: Math.round(this.eDoomOutroDetX),
+                      outroDetY: Math.round(this.eDoomOutroDetY),
+                      outroDetAngle: Number(this.eDoomOutroDetAngle.toFixed(3)),
+                      outroLaserActive: this.eDoomOutroLaserActive,
+                      slamCraterTimer: Number(this.eDoomSlamCraterTimer.toFixed(2)),
+                      slamCraterX: Math.round(this.eDoomSlamCraterX),
+                      slamCraterY: Math.round(this.eDoomSlamCraterY),
+                      finaleTriggered: this.eDoomFinaleTriggered,
+                      screens: this.eDoomScreens.map((sc) => ({
+                        x: Math.round(sc.x),
+                        y: Math.round(sc.y),
+                        hp: Math.round(sc.hp),
+                        maxHp: sc.maxHp,
+                        alive: sc.alive,
+                        hitFlash: Number(sc.hitFlash.toFixed(2)),
+                      })),
+                    },
+                  }
+                : {}),
+            });
+          }
         }
       }
     }
@@ -10577,7 +12291,12 @@ export class ArenaEngine {
           }
           if (this.pInjuredSpeakerEyeKnifeTick <= 0) {
             this.pInjuredSpeakerEyeKnifeTick = 1.0;
-            if (this.pInjuredSpeakerEyeKnifeMain && this.eHp > 0 && !(this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene')) {
+            if (
+              this.pInjuredSpeakerEyeKnifeMain &&
+              this.eHp > 0 &&
+              !(this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') &&
+              !(this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene')
+            ) {
               this.damageTarget('main', 16, 0, 0, '#dc2626'); // 16 DPS continuously (7 × 2.3)
             }
             if (this.pInjuredSpeakerEyeKnifeAlly && this.allyActive && this.allyHp > 0) {
@@ -11316,7 +13035,7 @@ export class ArenaEngine {
                 vy: 0,
                 hp: 70,
                 maxHp: 70,
-                radius: 26,
+                radius: 46,
                 angle: this.pAngle,
                 hitFlash: 0,
                 laserTick: 0,
@@ -11327,7 +13046,7 @@ export class ArenaEngine {
               }));
             }
             const awayFromPlayer = Math.atan2(target.y - this.py, target.x - this.px);
-            const armDist = target.radius + 92;
+            const armDist = target.radius + 110;
             this.gt5ArmDrones.forEach((d, idx) => {
               const sideSpread = idx === 0 ? -0.45 : 0.45;
               d.x = Math.max(40, Math.min(ARENA_W - 40, target.x + Math.cos(awayFromPlayer + sideSpread) * armDist));
@@ -11596,6 +13315,12 @@ export class ArenaEngine {
       }
     }
 
+    if (this.isInfiniteMode) {
+      const resolved = this.resolveBuildingCollisions(this.px, this.py, this.getPlayerHitRadius());
+      this.px = resolved.x;
+      this.py = resolved.y;
+    }
+
     const pad = this.pRadius + 24;
     this.px = Math.max(pad, Math.min(ARENA_W - pad, this.px));
     this.py = Math.max(pad, Math.min(ARENA_H - pad, this.py));
@@ -11627,6 +13352,156 @@ export class ArenaEngine {
     // Watch Man Of Doom cutscenes & finale phases always progress unblocked by time-stop/screens
     if (this.enemyId === 'watchman' && this.eDoomPhase !== 'combat') {
       this.updateWatchmanOfDoom(rawDt, 0);
+      return;
+    }
+    if (this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene') {
+      this.evx = 0;
+      this.evy = 0;
+      this.eGeneralStunTimer = 0;
+      this.eInfectedCutsceneTimer += rawDt;
+      const t = this.eInfectedCutsceneTimer;
+      if (t < 0.65) {
+        if (Math.random() < 0.45) {
+          this.addParticle({
+            x: this.ex + (Math.random() - 0.5) * 44,
+            y: this.ey + (Math.random() - 0.5) * 38,
+            vx: (Math.random() - 0.5) * 90,
+            vy: -40 - Math.random() * 60,
+            size: 4.5,
+            color: Math.random() > 0.35 ? '#eab308' : '#fef08a',
+            life: 0.28,
+            maxLife: 0.28,
+          });
+        }
+      } else if (t < 2.25) {
+        const flySpeed = 780;
+        this.eAngle = this.eInfectedFlyAngle;
+        this.ex += Math.cos(this.eInfectedFlyAngle) * flySpeed * rawDt;
+        this.ey += Math.sin(this.eInfectedFlyAngle) * flySpeed * rawDt;
+        this.eInfectedTrailTimer -= rawDt;
+        if (this.eInfectedTrailTimer <= 0) {
+          this.eInfectedTrailTimer = 0.045;
+          this.afterimages.push({
+            kind: 'enemy',
+            x: this.ex,
+            y: this.ey,
+            angle: this.eAngle,
+            life: 0.22,
+            maxLife: 0.22,
+            infectedGt3Phase: false,
+          });
+        }
+        if (Math.random() < 0.75) {
+          const backAng = this.eInfectedFlyAngle + Math.PI + (Math.random() - 0.5) * 0.45;
+          this.addParticle({
+            x: this.ex - Math.cos(this.eInfectedFlyAngle) * 26,
+            y: this.ey - Math.sin(this.eInfectedFlyAngle) * 26,
+            vx: Math.cos(backAng) * (140 + Math.random() * 110),
+            vy: Math.sin(backAng) * (140 + Math.random() * 110),
+            size: 5 + Math.random() * 3,
+            color: Math.random() > 0.4 ? '#facc15' : '#f97316',
+            life: 0.26,
+            maxLife: 0.26,
+          });
+        }
+      } else if (t < 4.7) {
+        const arriveFromRight = this.px < ARENA_W / 2;
+        if (!this.eInfectedGt3Spawned) {
+          this.eInfectedGt3Spawned = true;
+          this.eRadius = 54;
+          const gt3Hp = Math.round(1000 * this.coopBossHpMult);
+          this.eHp = gt3Hp;
+          this.eMaxHp = gt3Hp;
+          this.ex = arriveFromRight ? this.px + 1080 : this.px - 1080;
+          this.ey = Math.max(160, Math.min(ARENA_H - 160, this.py - 120));
+          this.eAngle = Math.atan2(this.py - this.ey, this.px - this.ex);
+          this.eInfectedTrailTimer = 0;
+          this.sfx.teleport();
+        }
+        const destX = Math.max(150, Math.min(ARENA_W - 150, this.px + (arriveFromRight ? 260 : -260)));
+        const destY = Math.max(150, Math.min(ARENA_H - 150, this.py));
+        if (t < 4.1) {
+          const dx = destX - this.ex;
+          const dy = destY - this.ey;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 10) {
+            const ang = Math.atan2(dy, dx);
+            const step = Math.min(dist, 820 * rawDt);
+            this.ex += Math.cos(ang) * step;
+            this.ey += Math.sin(ang) * step;
+            this.eAngle = ang;
+            this.eInfectedTrailTimer -= rawDt;
+            if (this.eInfectedTrailTimer <= 0) {
+              this.eInfectedTrailTimer = 0.04;
+              this.afterimages.push({
+                kind: 'enemy',
+                x: this.ex,
+                y: this.ey,
+                angle: this.eAngle,
+                life: 0.22,
+                maxLife: 0.22,
+                infectedGt3Phase: true,
+              });
+            }
+            if (Math.random() < 0.7) {
+              this.addParticle({
+                x: this.ex - Math.cos(ang) * 28,
+                y: this.ey - Math.sin(ang) * 28,
+                vx: -Math.cos(ang) * 180 + (Math.random() - 0.5) * 70,
+                vy: -Math.sin(ang) * 180 + (Math.random() - 0.5) * 70,
+                size: 5 + Math.random() * 2.5,
+                color: Math.random() > 0.35 ? '#fb923c' : '#fde047',
+                life: 0.26,
+                maxLife: 0.26,
+              });
+            }
+          } else {
+            this.eAngle = Math.atan2(this.py - this.ey, this.px - this.ex);
+          }
+        } else {
+          this.eAngle = Math.atan2(this.py - this.ey, this.px - this.ex);
+          if (Math.random() < 0.45) {
+            this.addParticle({
+              x: this.ex + (Math.random() - 0.5) * 48,
+              y: this.ey + (Math.random() - 0.5) * 48,
+              vx: (Math.random() - 0.5) * 60,
+              vy: -55 - Math.random() * 45,
+              size: 4.5,
+              color: Math.random() > 0.4 ? '#fb923c' : '#facc15',
+              life: 0.28,
+              maxLife: 0.28,
+            });
+          }
+        }
+      } else {
+        const gt3Hp = Math.round(1000 * this.coopBossHpMult);
+        this.eInfectedPhase = 'phase2';
+        this.eRadius = 54;
+        this.eHp = gt3Hp;
+        this.eMaxHp = gt3Hp;
+        this.eInfectedMeleeCd = 0.8;
+        this.eInfectedLaserCd = 3.2;
+        this.eInfectedRamCd = 4.8;
+        this.eInfectedLaserWindup = 0;
+        this.eInfectedLaserTimer = 0;
+        this.eInfectedRamWindup = 0;
+        this.eInfectedRamTimer = 0;
+        this.eInfectedPunchAnim = 0;
+        this.sfx.explosion(0.36);
+        this.screenShake = 14;
+        this.spawnBurst(this.ex, this.ey, '#fb923c', 26);
+        this.shockwaves.push({
+          x: this.ex,
+          y: this.ey,
+          radius: 26,
+          maxRadius: 240,
+          color: '#fb923c',
+          life: 0.45,
+          maxLife: 0.45,
+        });
+        this.spawnFloatingText(this.ex, this.ey - 70, 'G-T 3.0 ВСТУПАЕТ В БОЙ!', '#fb923c', true);
+        this.emitHud();
+      }
       return;
     }
     if (this.pSoundScreenTimer > 0) {
@@ -13057,6 +14932,283 @@ export class ArenaEngine {
           this.updateAllyDetainer(dt);
         }
       }
+    } else if (this.enemyId === 'infected_speakerman') {
+      if (this.eHp > 0 && dt > 0) {
+        const playerRadius = this.pRadius * this.pScaleMultiplier;
+        this.eInfectedMeleeCd = Math.max(0, this.eInfectedMeleeCd - dt);
+        this.eInfectedBlasterCd = Math.max(0, this.eInfectedBlasterCd - dt);
+        this.eInfectedLaserCd = Math.max(0, this.eInfectedLaserCd - dt);
+        this.eInfectedScreamCd = Math.max(0, this.eInfectedScreamCd - dt);
+        this.eInfectedRamCd = Math.max(0, this.eInfectedRamCd - dt);
+
+        if (this.eInfectedPhase === 'phase1') {
+          // Phase 1: Infected Upgrade Titan Speaker Man (1350 HP)
+          if (this.eInfectedScreamTimer > 0) {
+            this.eInfectedScreamTimer = Math.max(0, this.eInfectedScreamTimer - dt);
+            this.eInfectedScreamTick -= dt;
+            this.eCastAnim = 0.85;
+            if (this.eInfectedScreamTick <= 0) {
+              this.eInfectedScreamTick = 0.2;
+              this.shockwaves.push({
+                x: this.ex,
+                y: this.ey,
+                radius: this.eRadius * 0.7,
+                maxRadius: 340,
+                color: '#eab308',
+                life: 0.26,
+                maxLife: 0.26,
+              });
+              if (dist <= 340 + playerRadius) {
+                this.damagePlayer(13, Math.cos(angleToPlayer) * 140, Math.sin(angleToPlayer) * 140, this.ex, this.ey);
+              }
+            }
+          }
+
+          if (this.eInfectedLaserWindup > 0) {
+            this.eInfectedLaserWindup = Math.max(0, this.eInfectedLaserWindup - dt);
+            this.eAngle = angleToPlayer;
+            if (this.eInfectedLaserWindup <= 0) {
+              this.eInfectedLaserTimer = 5.0;
+              this.sfx.laser(5.0);
+              this.spawnSustainedBeam({
+                fromPlayer: false,
+                emitterIndex: 0,
+                getOrigin: () => ({
+                  x: this.ex + Math.cos(this.eAngle) * (this.eRadius * 0.2),
+                  y: this.ey + Math.sin(this.eAngle) * (this.eRadius * 0.2),
+                }),
+                angle: angleToPlayer,
+                length: 980,
+                width: 24,
+                color: '#facc15',
+                followOwnerAim: false,
+                trackRate: 1.55,
+                duration: 5.0,
+                ticks: 25,
+                damagePerTick: 6, // 30 DPS
+                knockbackPerTick: 12,
+              });
+            }
+          } else {
+            if (this.eInfectedLaserTimer > 0) {
+              this.eInfectedLaserTimer = Math.max(0, this.eInfectedLaserTimer - dt);
+              const diff = Math.atan2(Math.sin(angleToPlayer - this.eAngle), Math.cos(angleToPlayer - this.eAngle));
+              this.eAngle += Math.sign(diff) * Math.min(Math.abs(diff), dt * 2.2);
+              this.eCastAnim = 0.85;
+            } else {
+              this.eAngle = angleToPlayer;
+            }
+
+            if (dist > this.eRadius + playerRadius + 14) {
+              const moveMult = this.eInfectedLaserTimer > 0 ? 0.35 : 1;
+              this.ex += Math.cos(angleToPlayer) * bossMoveSpeed * moveMult * dt;
+              this.ey += Math.sin(angleToPlayer) * bossMoveSpeed * moveMult * dt;
+            }
+
+            if (dist <= this.eRadius + playerRadius + 24 && this.eInfectedMeleeCd <= 0) {
+              this.eInfectedMeleeCd = 1.0;
+              this.eInfectedPunchAnim = 1.0;
+              this.sfx.punch();
+              this.slashes.push({
+                x: this.ex + Math.cos(angleToPlayer) * 34,
+                y: this.ey + Math.sin(angleToPlayer) * 34,
+                angle: angleToPlayer,
+                radius: 102,
+                color: '#eab308',
+                isSmash: false,
+                life: 0.2,
+                maxLife: 0.2,
+              });
+              this.damagePlayer(20, Math.cos(angleToPlayer) * 210, Math.sin(angleToPlayer) * 210, this.ex, this.ey);
+            }
+
+            if (this.eInfectedBlasterCd <= 0 && dist <= 820) {
+              this.eInfectedBlasterCd = 3.5;
+              this.eCastAnim = 1.0;
+              this.sfx.orb();
+              const perp = angleToPlayer + Math.PI / 2;
+              for (const side of [-1, 1] as const) {
+                const bx = this.ex + Math.cos(perp) * side * (this.eRadius * 0.92);
+                const by = this.ey + Math.sin(perp) * side * (this.eRadius * 0.92);
+                for (const spread of [-0.08, 0.08] as const) {
+                  const sAng = Math.atan2(this.py - by, this.px - bx) + spread;
+                  this.projectiles.push({
+                    fromPlayer: false,
+                    x: bx + Math.cos(sAng) * 14,
+                    y: by + Math.sin(sAng) * 14,
+                    vx: Math.cos(sAng) * 690,
+                    vy: Math.sin(sAng) * 690,
+                    radius: 13,
+                    damage: 15,
+                    knockback: 130,
+                    color: '#eab308',
+                    coreColor: '#fef08a',
+                    life: 2.2,
+                    splashRadius: 42,
+                    kind: 'orb',
+                  });
+                }
+              }
+            } else if (this.eInfectedLaserCd <= 0 && dist <= 850 && this.eInfectedLaserTimer <= 0) {
+              this.eInfectedLaserCd = 12.0;
+              this.eInfectedLaserWindup = 0.55;
+              this.telegraphs.push({
+                x1: this.ex,
+                y1: this.ey,
+                x2: this.ex + Math.cos(angleToPlayer) * 860,
+                y2: this.ey + Math.sin(angleToPlayer) * 860,
+                color: '#eab308',
+                life: 0.55,
+                maxLife: 0.55,
+              });
+            } else if (this.eInfectedScreamCd <= 0 && dist <= 350 && this.eInfectedScreamTimer <= 0 && this.eInfectedLaserTimer <= 0) {
+              this.eInfectedScreamCd = 8.0;
+              this.eInfectedScreamTimer = 2.0;
+              this.eInfectedScreamTick = 0;
+              this.eCastAnim = 1.0;
+              this.sfx.speakerWave();
+            }
+          }
+        } else if (this.eInfectedPhase === 'phase2') {
+          // Phase 2: G-T 3.0 (1000 HP, 35 melee, 6 orange lasers 5s 35dps / 10s cd, ram 75 dmg / 10s cd)
+          const gt3Speed = 200 * bossSlowMult;
+          if (this.eInfectedRamWindup > 0) {
+            this.eInfectedRamWindup = Math.max(0, this.eInfectedRamWindup - dt);
+            this.eInfectedRamAngle = angleToPlayer;
+            this.eAngle = angleToPlayer;
+            if (this.eInfectedRamWindup <= 0) {
+              this.eInfectedRamTimer = 0.62;
+              this.eInfectedRamHitDone = false;
+              this.eInfectedTrailTimer = 0;
+              this.sfx.dash();
+            }
+          } else if (this.eInfectedRamTimer > 0) {
+            this.eInfectedRamTimer = Math.max(0, this.eInfectedRamTimer - dt);
+            this.eAngle = this.eInfectedRamAngle;
+            const ramSpd = 760 * bossSlowMult;
+            this.ex += Math.cos(this.eInfectedRamAngle) * ramSpd * dt;
+            this.ey += Math.sin(this.eInfectedRamAngle) * ramSpd * dt;
+            this.eInfectedTrailTimer -= dt;
+            if (this.eInfectedTrailTimer <= 0) {
+              this.eInfectedTrailTimer = 0.045;
+              this.afterimages.push({
+                kind: 'enemy',
+                x: this.ex,
+                y: this.ey,
+                angle: this.eAngle,
+                life: 0.2,
+                maxLife: 0.2,
+                infectedGt3Phase: true,
+              });
+            }
+            if (!this.eInfectedRamHitDone && Math.hypot(this.px - this.ex, this.py - this.ey) <= this.eRadius + playerRadius + 26) {
+              this.eInfectedRamHitDone = true;
+              this.damagePlayer(
+                75,
+                Math.cos(this.eInfectedRamAngle) * 380,
+                Math.sin(this.eInfectedRamAngle) * 380,
+                this.ex,
+                this.ey
+              );
+              this.sfx.explosion(0.32);
+              this.screenShake = Math.max(this.screenShake, 11);
+            }
+          } else if (this.eInfectedLaserWindup > 0) {
+            this.eInfectedLaserWindup = Math.max(0, this.eInfectedLaserWindup - dt);
+            this.eAngle = angleToPlayer;
+            if (this.eInfectedLaserWindup <= 0) {
+              this.eInfectedLaserTimer = 5.0;
+              this.sfx.laser(5.0);
+              const beamCount = 6;
+              const dmgPerTickPerBeam = (35 * 0.2) / beamCount;
+              for (let bi = 0; bi < beamCount; bi++) {
+                const spreadOff = (bi - 2.5) * 0.14;
+                const lat = (bi - 2.5) * 9;
+                this.spawnSustainedBeam({
+                  fromPlayer: false,
+                  emitterIndex: bi,
+                  getOrigin: () => {
+                    const perp = this.eAngle + Math.PI / 2;
+                    const fwd = this.eRadius * 0.45;
+                    return {
+                      x: this.ex + Math.cos(this.eAngle) * fwd + Math.cos(perp) * lat,
+                      y: this.ey + Math.sin(this.eAngle) * fwd + Math.sin(perp) * lat,
+                    };
+                  },
+                  angle: angleToPlayer + spreadOff * 0.25,
+                  length: 980,
+                  width: 11,
+                  color: '#fb923c',
+                  followOwnerAim: false,
+                  trackRate: 1.55,
+                  duration: 5.0,
+                  ticks: 25,
+                  damagePerTick: dmgPerTickPerBeam,
+                  knockbackPerTick: 12,
+                });
+              }
+            }
+          } else {
+            if (this.eInfectedLaserTimer > 0) {
+              this.eInfectedLaserTimer = Math.max(0, this.eInfectedLaserTimer - dt);
+              const diff = Math.atan2(Math.sin(angleToPlayer - this.eAngle), Math.cos(angleToPlayer - this.eAngle));
+              this.eAngle += Math.sign(diff) * Math.min(Math.abs(diff), dt * 2.2);
+              this.eCastAnim = 0.85;
+            } else {
+              this.eAngle = angleToPlayer;
+            }
+
+            if (dist > this.eRadius + playerRadius + 14) {
+              const moveMult = this.eInfectedLaserTimer > 0 ? 0.35 : 1;
+              this.ex += Math.cos(angleToPlayer) * gt3Speed * moveMult * dt;
+              this.ey += Math.sin(angleToPlayer) * gt3Speed * moveMult * dt;
+            }
+
+            if (dist <= this.eRadius + playerRadius + 24 && this.eInfectedMeleeCd <= 0) {
+              this.eInfectedMeleeCd = 1.2;
+              this.eInfectedPunchAnim = 1.0;
+              this.sfx.punch();
+              this.slashes.push({
+                x: this.ex + Math.cos(angleToPlayer) * 34,
+                y: this.ey + Math.sin(angleToPlayer) * 34,
+                angle: angleToPlayer,
+                radius: 100,
+                color: '#fb923c',
+                isSmash: false,
+                life: 0.2,
+                maxLife: 0.2,
+              });
+              this.damagePlayer(35, Math.cos(angleToPlayer) * 280, Math.sin(angleToPlayer) * 280, this.ex, this.ey);
+            }
+
+            if (this.eInfectedLaserCd <= 0 && dist <= 820 && this.eInfectedLaserTimer <= 0) {
+              this.eInfectedLaserCd = 10.0;
+              this.eInfectedLaserWindup = 0.6;
+              this.telegraphs.push({
+                x1: this.ex,
+                y1: this.ey,
+                x2: this.ex + Math.cos(angleToPlayer) * 860,
+                y2: this.ey + Math.sin(angleToPlayer) * 860,
+                color: '#fb923c',
+                life: 0.6,
+                maxLife: 0.6,
+              });
+            } else if (this.eInfectedRamCd <= 0 && dist <= 680 && this.eInfectedLaserTimer <= 0) {
+              this.eInfectedRamCd = 10.0;
+              this.eInfectedRamWindup = 0.55;
+              this.telegraphs.push({
+                x1: this.ex,
+                y1: this.ey,
+                x2: this.ex + Math.cos(angleToPlayer) * 460,
+                y2: this.ey + Math.sin(angleToPlayer) * 460,
+                color: '#fb923c',
+                life: 0.55,
+                maxLife: 0.55,
+              });
+            }
+          }
+        }
+      }
     }
 
     const damp = Math.pow(0.002, dt);
@@ -14027,6 +16179,49 @@ export class ArenaEngine {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       if (!p) continue;
+      if (this.isInfiniteMode && !p.uscFrozen) {
+        let hitBldg: InfiniteBuildingState | null = null;
+        let hitX = p.x;
+        let hitY = p.y;
+        for (const b of this.infiniteBuildings) {
+          if (!b.alive) continue;
+          const cx = Math.max(b.x - b.width * 0.5, Math.min(b.x + b.width * 0.5, p.x));
+          const cy = Math.max(b.y - b.height * 0.5, Math.min(b.y + b.height * 0.5, p.y));
+          if (Math.hypot(p.x - cx, p.y - cy) <= p.radius) {
+            hitBldg = b;
+            hitX = cx;
+            hitY = cy;
+            break;
+          }
+        }
+        if (hitBldg) {
+          const bDmg = Math.max(8, p.damage || 25);
+          this.damageBuilding(hitBldg, bDmg, hitX, hitY);
+          if (p.splashRadius) {
+            this.damageBuildingsInRadius(p.x, p.y, p.splashRadius, bDmg * 0.45);
+            this.shockwaves.push({
+              x: hitX,
+              y: hitY,
+              radius: 12,
+              maxRadius: p.splashRadius,
+              color: p.color,
+              life: 0.22,
+              maxLife: 0.22,
+            });
+          }
+          if (p.kind === 'acid' || p.spawnAcidPool) {
+            this.acidPools.push({ x: hitX, y: hitY, radius: 56, life: 3.0, tickTimer: 0.3, fromPlayer: p.fromPlayer });
+          }
+          if (p.kind === 'hammer') {
+            this.pTitanHammerThrownTimer = Math.min(this.pTitanHammerThrownTimer, 0.15);
+          }
+          if (p.kind === 'scythe' && this.pExecScytheFlightState === 'flying') {
+            this.pExecScytheFlightState = 'held';
+          }
+          this.projectiles.splice(i, 1);
+          continue;
+        }
+      }
       if (!p.fromPlayer && !p.eyeKnifeChecked) {
         p.eyeKnifeChecked = true;
         if (!this.isPvpMode && this.charId === 'injured_speakerman') {
@@ -14617,6 +16812,8 @@ export class ArenaEngine {
     let beamAllyKby = 0;
     let beamAllyColor = '#38bdf8';
     const beamScreenDmg = new Map<TargetKey, { dmg: number; color: string }>();
+    const beamInfDmg = new Map<TargetKey, { dmg: number; kbx: number; kby: number; color: string }>();
+    const beamBldgDmg = new Map<string, { dmg: number; x: number; y: number }>();
     let beamDetainerHealMain = 0;
     let beamDetainerHealAlly = 0;
     let beamTvmanHeal = 0;
@@ -14662,7 +16859,16 @@ export class ArenaEngine {
         b.tickTimer += b.tickInterval;
         b.ticksRemaining--;
         if (b.hitting) {
-          if (b.fromPlayer) {
+          if (b.hitBuildingId) {
+            const prev = beamBldgDmg.get(b.hitBuildingId);
+            if (prev) {
+              prev.dmg += b.damagePerTick;
+              prev.x = b.x2;
+              prev.y = b.y2;
+            } else {
+              beamBldgDmg.set(b.hitBuildingId, { dmg: b.damagePerTick, x: b.x2, y: b.y2 });
+            }
+          } else if (b.fromPlayer) {
             // Find which living target was hit at (b.x2, b.y2)
             let hitTarget: EnemyTarget | null = null;
             let bestDist = Infinity;
@@ -14681,7 +16887,19 @@ export class ArenaEngine {
                 if (hitTarget.key === 'ally') this.pExecSlowAllyTimer = 0.45;
                 else this.pExecSlowMainTimer = 0.45;
               }
-              if (hitTarget.enemyId === 'detainer' && !b.uncatchableByDetainer) {
+              if (hitTarget.key.startsWith('inf:')) {
+                const prev = beamInfDmg.get(hitTarget.key);
+                const kbx = Math.cos(b.angle) * b.knockbackPerTick;
+                const kby = Math.sin(b.angle) * b.knockbackPerTick;
+                if (prev) {
+                  prev.dmg += b.damagePerTick;
+                  prev.kbx += kbx;
+                  prev.kby += kby;
+                  prev.color = b.color;
+                } else {
+                  beamInfDmg.set(hitTarget.key, { dmg: b.damagePerTick, kbx, kby, color: b.color });
+                }
+              } else if (hitTarget.enemyId === 'detainer' && !b.uncatchableByDetainer) {
                 const healAmt = Math.max(1, Math.round(b.damagePerTick * 0.85));
                 if (hitTarget.key === 'ally') beamDetainerHealAlly += healAmt;
                 else beamDetainerHealMain += healAmt;
@@ -14815,6 +17033,17 @@ export class ArenaEngine {
     for (const [sKey, entry] of beamScreenDmg.entries()) {
       if (entry.dmg > 0) {
         this.damageTarget(sKey, entry.dmg, 0, 0, entry.color, true);
+      }
+    }
+    for (const [infKey, entry] of beamInfDmg.entries()) {
+      if (entry.dmg > 0) {
+        this.damageTarget(infKey, entry.dmg, entry.kbx, entry.kby, entry.color, true);
+      }
+    }
+    for (const [bId, entry] of beamBldgDmg.entries()) {
+      const bldg = this.infiniteBuildings.find((b) => b.id === bId);
+      if (bldg && entry.dmg > 0) {
+        this.damageBuilding(bldg, entry.dmg, entry.x, entry.y);
       }
     }
 
@@ -14989,6 +17218,189 @@ export class ArenaEngine {
     ctx.scale(scale, scale);
 
     this.drawArenaFloor(ctx);
+
+    if (this.isInfiniteMode) {
+      // Polished 2.5D Buildings & Trees
+      for (const b of this.infiniteBuildings) {
+        if (!b.alive) continue;
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        if (b.kind === 'tree') {
+          ctx.fillStyle = 'rgba(0,0,0,0.28)';
+          ctx.beginPath();
+          ctx.ellipse(3, 16, b.width * 0.48, 10, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#78350f';
+          ctx.fillRect(-5, -2, 10, 20);
+          const leafCol = b.hitFlash > 0 ? '#ffffff' : '#16a34a';
+          const leafDark = b.hitFlash > 0 ? '#fef08a' : '#15803d';
+          ctx.fillStyle = leafDark;
+          ctx.beginPath();
+          ctx.arc(-8, -8, b.width * 0.36, 0, Math.PI * 2);
+          ctx.arc(8, -8, b.width * 0.36, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = leafCol;
+          ctx.beginPath();
+          ctx.arc(0, -14, b.width * 0.44, 0, Math.PI * 2);
+          ctx.fill();
+          if (b.hp < b.maxHp) {
+            const bw = b.width;
+            const pct = Math.max(0, b.hp / b.maxHp);
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
+            ctx.fillRect(-bw / 2, -b.height / 2 - 20, bw, 4);
+            ctx.fillStyle = '#4ade80';
+            ctx.fillRect(-bw / 2, -b.height / 2 - 20, bw * pct, 4);
+          }
+        } else {
+          const hw = b.width * 0.5;
+          const hh = b.height * 0.5;
+          const dmgRatio = 1 - b.hp / b.maxHp;
+
+          // Ground shadow
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.42)';
+          ctx.fillRect(-hw + 8, -hh + 10, b.width, b.height);
+
+          // Main facade
+          const bodyCol =
+            b.hitFlash > 0
+              ? '#e2e8f0'
+              : b.kind === 'b_giant'
+                ? '#334155'
+                : b.kind === 'b20'
+                  ? '#1e293b'
+                  : b.kind === 'b15'
+                    ? '#273549'
+                    : '#172033';
+          ctx.fillStyle = bodyCol;
+          ctx.strokeStyle = '#64748b';
+          ctx.lineWidth = 2.5;
+          ctx.fillRect(-hw, -hh, b.width, b.height);
+          ctx.strokeRect(-hw, -hh, b.width, b.height);
+
+          // Rooftop rim & AC units
+          ctx.fillStyle = b.hitFlash > 0 ? '#ffffff' : '#475569';
+          ctx.fillRect(-hw + 3, -hh + 3, b.width - 6, 14);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(-hw + 10, -hh + 6, 14, 8);
+          ctx.fillRect(hw - 26, -hh + 6, 16, 8);
+
+          // Windows grid (darkened if damaged)
+          const rows = b.kind === 'b_giant' ? 6 : b.kind === 'b20' ? 7 : b.kind === 'b15' ? 5 : 4;
+          const cols = b.kind === 'b_giant' ? 6 : b.kind === 'b20' ? 4 : 3;
+          const usableH = b.height - 26;
+          const padX = b.width / (cols + 1);
+          const padY = usableH / (rows + 0.6);
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              const wx = -hw + (c + 1) * padX - 5;
+              const wy = -hh + 22 + r * padY;
+              const lit = ((r * 7 + c * 13) % 5) !== 0 && dmgRatio < 0.72;
+              ctx.fillStyle = b.hitFlash > 0 ? '#fef08a' : lit ? '#fde047' : '#0f172a';
+              ctx.fillRect(wx, wy, 10, 12);
+            }
+          }
+
+          // Damage cracks when below 75% HP
+          if (dmgRatio > 0.25) {
+            ctx.strokeStyle = dmgRatio > 0.65 ? '#ef4444' : '#020617';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.moveTo(-hw * 0.5, -hh + 18);
+            ctx.lineTo(-hw * 0.1, -hh + 44);
+            ctx.lineTo(-hw * 0.3, -hh + 72);
+            if (dmgRatio > 0.55) {
+              ctx.moveTo(hw * 0.45, hh - 16);
+              ctx.lineTo(hw * 0.12, hh - 46);
+              ctx.lineTo(hw * 0.28, hh - 74);
+            }
+            ctx.stroke();
+          }
+
+          if (b.hp < b.maxHp) {
+            const bw = b.width * 0.92;
+            const bh = 6;
+            const pct = Math.max(0, b.hp / b.maxHp);
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
+            ctx.fillRect(-bw / 2 - 1, -hh - 14, bw + 2, bh + 2);
+            ctx.fillStyle = pct > 0.4 ? '#f59e0b' : '#ef4444';
+            ctx.fillRect(-bw / 2, -hh - 13, bw * pct, bh);
+          }
+        }
+        ctx.restore();
+      }
+
+      // Render articulated Infinite Enemies with full sprites, telegraphs & HP bars
+      for (const en of this.infiniteEnemies) {
+        if (en.hp <= 0) continue;
+        // Ram telegraph
+        if (en.ramWindup > 0) {
+          ctx.save();
+          ctx.strokeStyle = en.accentHex;
+          ctx.globalAlpha = 0.65;
+          ctx.lineWidth = 4;
+          ctx.setLineDash([12, 8]);
+          ctx.beginPath();
+          ctx.moveTo(en.x, en.y);
+          ctx.lineTo(en.x + Math.cos(en.angle) * 320, en.y + Math.sin(en.angle) * 320);
+          ctx.stroke();
+          ctx.restore();
+        }
+        // Scream sonic rings
+        if (en.screamTimer > 0) {
+          ctx.save();
+          ctx.strokeStyle = '#eab308';
+          ctx.globalAlpha = 0.45;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(en.x, en.y, en.radius + ((this.time * 420) % 280), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        drawInfiniteEnemySprite(
+          ctx,
+          {
+            type: en.type,
+            x: en.x,
+            y: en.y,
+            radius: en.radius,
+            angle: en.angle,
+            walkPhase: en.walkPhase,
+            isMoving: en.isMoving,
+            hitFlash: en.hitFlash,
+            attackSwing: en.attackSwing,
+            castAnim: en.castAnim,
+            phase: en.phase,
+            isCharging: en.ramTimer > 0,
+            laserActive: en.laserTimer > 0,
+            laserWindup: en.laserWindup,
+            screamProgress: en.screamTimer > 0 ? Math.max(0.2, 1 - en.screamTimer / 2.0) : 0,
+          },
+          this.time
+        );
+
+        // Clean overhead nameplate + HP bar
+        ctx.save();
+        ctx.translate(en.x, en.y);
+        const bw = Math.max(54, en.radius * 1.9);
+        const bh = 6;
+        const pct = Math.max(0, Math.min(1, en.hp / Math.max(1, en.maxHp)));
+        const barY = -en.radius - 26;
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
+        ctx.fillRect(-bw / 2 - 1.5, barY - 1.5, bw + 3, bh + 3);
+        ctx.fillStyle = en.accentHex;
+        ctx.fillRect(-bw / 2, barY, bw * pct, bh);
+        ctx.font = 'bold 10px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#f8fafc';
+        const label =
+          en.type === 'triple_skibidi'
+            ? `${en.name} [Ф${en.phase}] (${Math.ceil(en.hp)})`
+            : `${en.name} (${Math.ceil(en.hp)})`;
+        ctx.fillText(label, 0, barY - 6);
+        ctx.restore();
+      }
+    }
 
     // Acid pools
     for (const pool of this.acidPools) {
@@ -15260,6 +17672,7 @@ export class ArenaEngine {
           oldGt4Model: this.oldGt4Model,
           astroBroken: img.astroBroken,
           astroRedCombo: img.astroRedCombo,
+          infectedGt3Phase: img.infectedGt3Phase,
           alphaOverride: alpha,
         });
       }
@@ -15353,7 +17766,12 @@ export class ArenaEngine {
         ctx.fillText(dummyLabel, this.ex, barY - 6);
         ctx.restore();
       }
-    } else if (this.eHp > 0 || (this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene')) {
+    } else if (
+      !this.isInfiniteMode &&
+      (this.eHp > 0 ||
+        (this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') ||
+        (this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene'))
+    ) {
       // Watch Man Of Doom dark smoke cloud behind/around him during intro emergence
       if (this.isWatchmanActiveBoss() && this.eDoomPhase === 'intro' && this.eDoomIntroSmoke > 0.02) {
         const sa = this.eDoomIntroSmoke;
@@ -16237,6 +18655,8 @@ export class ArenaEngine {
 
     // G-T 5.0 Detached Arm Drones (70 HP each, 100 DPS yellow lasers) & Miss Me shoulder lasers
     if (this.gt5ArmDrones.length > 0) {
+      const armHeroRadius = this.pRadius * this.pScaleMultiplier;
+      const armScale = (armHeroRadius * 2.52) / 115;
       for (const d of this.gt5ArmDrones) {
         if (d.hp <= 0) continue;
         const showLaser = d.firing && (this.pGt5MissMeTimer <= 0 || this.pGt5MissMeArmLaserTimer > 0);
@@ -16250,9 +18670,12 @@ export class ArenaEngine {
           d.hp / Math.max(1, d.maxHp),
           this.time,
           showLaser,
-          d.hitFlash
+          d.hitFlash,
+          armHeroRadius
         );
         if (showLaser) {
+          const muzzleX = d.x + Math.cos(d.angle) * (29 * armScale);
+          const muzzleY = d.y + Math.sin(d.angle) * (29 * armScale);
           ctx.save();
           ctx.globalCompositeOperation = 'lighter';
           ctx.lineCap = 'round';
@@ -16260,7 +18683,7 @@ export class ArenaEngine {
           ctx.strokeStyle = '#f59e0b';
           ctx.lineWidth = 16;
           ctx.beginPath();
-          ctx.moveTo(d.x, d.y);
+          ctx.moveTo(muzzleX, muzzleY);
           ctx.lineTo(d.aimX, d.aimY);
           ctx.stroke();
 
@@ -16268,7 +18691,7 @@ export class ArenaEngine {
           ctx.strokeStyle = '#fde047';
           ctx.lineWidth = 8;
           ctx.beginPath();
-          ctx.moveTo(d.x, d.y);
+          ctx.moveTo(muzzleX, muzzleY);
           ctx.lineTo(d.aimX, d.aimY);
           ctx.stroke();
 
@@ -16276,7 +18699,7 @@ export class ArenaEngine {
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.moveTo(d.x, d.y);
+          ctx.moveTo(muzzleX, muzzleY);
           ctx.lineTo(d.aimX, d.aimY);
           ctx.stroke();
           ctx.restore();
@@ -16285,7 +18708,7 @@ export class ArenaEngine {
           const bw = 54;
           const bh = 5;
           const pct = Math.max(0, Math.min(1, d.hp / Math.max(1, d.maxHp)));
-          const barY = d.y - d.radius - 14;
+          const barY = d.y - Math.max(d.radius, armHeroRadius * 0.72) - 14;
           ctx.save();
           ctx.fillStyle = 'rgba(2, 6, 23, 0.84)';
           ctx.fillRect(d.x - bw / 2 - 2, barY - 2, bw + 4, bh + 4);
@@ -17070,6 +19493,32 @@ export class ArenaEngine {
       return;
     }
 
+    // Cinematic letterbox bars & captions during Infected Titan Speaker Man -> G-T 3.0 cutscene
+    if (this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene') {
+      const barH = Math.round(h * 0.13);
+      ctx.save();
+      ctx.fillStyle = '#020617';
+      ctx.fillRect(0, 0, w, barH);
+      ctx.fillRect(0, h - barH, w, barH);
+
+      const t = this.eInfectedCutsceneTimer;
+      const caption =
+        t < 0.65
+          ? 'INFECTED TITAN SPEAKER MAN ПОВЕРЖЕН...'
+          : t < 2.25
+            ? 'ЗАРАЖЁННЫЙ СПИКЕРМЕН УЛЕТАЕТ!'
+            : t < 4.1
+              ? 'ПРИБЫВАЕТ G-T 3.0!'
+              : 'ФАЗА 2: БОЙ С G-T 3.0!';
+      ctx.font = `900 ${Math.max(14, Math.round(w * 0.022))}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = t >= 2.25 ? '#fb923c' : '#eab308';
+      ctx.fillText(caption, w / 2, h - barH / 2);
+      ctx.restore();
+      return;
+    }
+
     // Off-screen Boss Direction Indicator so player always sees where boss(es) are on the huge arena
     this.drawOffscreenBossIndicator(ctx, w, h, camX, camY, viewW, viewH);
 
@@ -17204,7 +19653,7 @@ export class ArenaEngine {
 
       const ix = w / 2 + cos * t;
       const iy = h / 2 + sin * t;
-      const color = ENEMIES[target.enemyId].accentHex;
+      const color = target.color ?? ENEMIES[target.enemyId]?.accentHex ?? '#f87171';
 
       ctx.save();
       ctx.translate(ix, iy);
@@ -17336,43 +19785,69 @@ export class ArenaEngine {
     const isSandboxBoss = this.isSandboxMode && this.sandboxEnemyKind === 'boss';
     const isPhase2 =
       !this.isPvpMode &&
+      !this.isInfiniteMode &&
       (!this.isSandboxMode || isSandboxBoss) &&
       this.enemyId === 'astroufo' &&
       this.eAstroPhase === 'phase2';
+    const isInfectedPhase2 =
+      !this.isPvpMode &&
+      !this.isInfiniteMode &&
+      (!this.isSandboxMode || isSandboxBoss) &&
+      this.enemyId === 'infected_speakerman' &&
+      (this.eInfectedPhase === 'phase2' ||
+        (this.eInfectedPhase === 'cutscene' && this.eInfectedCutsceneTimer >= 2.25));
     const oppHero = CHARACTERS[this.pvpOpponentCharId];
     const dummyHero = CHARACTERS[this.sandboxDummyCharId];
-    const bossName = this.isPvpMode
-      ? `${this.pvpOpponentName} (${oppHero.name})`
+    const infTotalHp = this.isInfiniteMode
+      ? Math.ceil(this.infiniteEnemies.reduce((sum, e) => sum + Math.max(0, e.hp), 0))
+      : 0;
+    const infTotalMaxHp = this.isInfiniteMode
+      ? Math.max(1, Math.ceil(this.infiniteEnemies.reduce((sum, e) => sum + Math.max(1, e.maxHp), 0)))
+      : 1;
+    const infAliveCount = this.isInfiniteMode ? this.infiniteEnemies.filter((e) => e.hp > 0).length : 0;
+
+    const bossName = this.isInfiniteMode
+      ? `ВОЛНА ${this.infiniteWave}${this.infiniteWave >= 31 ? ' · ENDLESS' : ''} (${infAliveCount})`
+      : this.isPvpMode
+        ? `${this.pvpOpponentName} (${oppHero.name})`
+        : this.isSandboxMode && this.sandboxEnemyKind === 'none'
+          ? 'SANDBOX · ПУСТО'
+          : this.isSandboxMode && this.sandboxEnemyKind === 'dummy'
+            ? 'Dummy'
+            : this.isSandboxMode && this.sandboxEnemyKind === 'hero_dummy'
+              ? `Dummy: ${dummyHero.name}`
+              : isPhase2
+                ? 'Deteiner + Сломанный UFO'
+                : isInfectedPhase2
+                  ? 'G-T 3.0'
+                  : boss.name;
+    const bossHp = this.isInfiniteMode
+      ? infTotalHp
       : this.isSandboxMode && this.sandboxEnemyKind === 'none'
-        ? 'SANDBOX · ПУСТО'
-        : this.isSandboxMode && this.sandboxEnemyKind === 'dummy'
-          ? 'Dummy'
-          : this.isSandboxMode && this.sandboxEnemyKind === 'hero_dummy'
-            ? `Dummy: ${dummyHero.name}`
-            : isPhase2
-              ? 'Deteiner + Сломанный UFO'
-              : boss.name;
-    const bossHp =
-      this.isSandboxMode && this.sandboxEnemyKind === 'none'
         ? 0
         : isPhase2
           ? Math.ceil(this.eHp + this.allyHp)
           : Math.ceil(this.eHp);
-    const bossMaxHp =
-      this.isSandboxMode && this.sandboxEnemyKind === 'none'
+    const bossMaxHp = this.isInfiniteMode
+      ? infTotalMaxHp
+      : this.isSandboxMode && this.sandboxEnemyKind === 'none'
         ? 1
         : isPhase2
           ? Math.round(150 * this.coopBossHpMult) + this.allyMaxHp
           : Math.max(1, this.eMaxHp);
-    const bossColor = this.isPvpMode
-      ? oppHero.accentHex
-      : this.isSandboxMode && this.sandboxEnemyKind === 'none'
-        ? '#64748b'
-        : this.isSandboxMode && this.sandboxEnemyKind === 'dummy'
-          ? '#cbd5e1'
-          : this.isSandboxMode && this.sandboxEnemyKind === 'hero_dummy'
-            ? dummyHero.accentHex
-            : boss.accentHex;
+    const bossColor = this.isInfiniteMode
+      ? '#f59e0b'
+      : this.isPvpMode
+        ? oppHero.accentHex
+        : this.isSandboxMode && this.sandboxEnemyKind === 'none'
+          ? '#64748b'
+          : this.isSandboxMode && this.sandboxEnemyKind === 'dummy'
+            ? '#cbd5e1'
+            : this.isSandboxMode && this.sandboxEnemyKind === 'hero_dummy'
+              ? dummyHero.accentHex
+              : isInfectedPhase2
+                ? '#fb923c'
+                : boss.accentHex;
 
     this.onHudUpdate({
       playerName: hero.name,
@@ -17385,6 +19860,9 @@ export class ArenaEngine {
       bossHp,
       bossMaxHp,
       bossColor,
+      isInfinite: this.isInfiniteMode || undefined,
+      infiniteWave: this.isInfiniteMode ? this.infiniteWave : undefined,
+      infiniteEnemyCount: this.isInfiniteMode ? infAliveCount : undefined,
       cooldowns: [...activeCooldowns],
       maxCooldowns: activeSkills.map((s, idx) =>
         this.charId === 'tvman' && idx === 5 && activeCooldowns[5] > 0 ? this.pTvmanLastCoreCd : s.cooldown
@@ -17442,6 +19920,7 @@ export class ArenaEngine {
       sandboxHasEnemy: this.isSandboxMode && this.sandboxEnemyKind !== 'none' && (this.eHp > 0 || (this.allyActive && this.allyHp > 0)),
       cutsceneActive:
         (!this.isPvpMode && (!this.isSandboxMode || isSandboxBoss) && this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') ||
+        (!this.isPvpMode && (!this.isSandboxMode || isSandboxBoss) && this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene') ||
         this.isDoomFullCutscene() ||
         this.pBruteCutsceneActive ||
         (this.charId === 'gt5' && this.pGt5MissMeTimer > 0) ||

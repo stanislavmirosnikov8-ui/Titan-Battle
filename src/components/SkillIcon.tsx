@@ -1075,6 +1075,55 @@ export const SkillIcon: React.FC<SkillIconProps> = ({
           </svg>
         );
 
+      case 'drill_punch':
+        // Titan Drill Man: twin cone drills spinning with sparks
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <path d="M4 10h8l6 6-6 6H4l3-6-3-6z" fill="#c2410c" stroke="#f97316" strokeWidth="1.5" />
+            <path d="M18 16l8-4v8l-8-4z" fill="#ea580c" stroke="#fdba74" strokeWidth="1.4" />
+            <path d="M26 16l4-2v4l-4-2z" fill="#fff7ed" stroke="#fed7aa" strokeWidth="1" />
+            <line x1="8" y1="12" x2="16" y2="18" stroke="#ffedd5" strokeWidth="1.2" strokeLinecap="round" />
+            <line x1="12" y1="13" x2="20" y2="17" stroke="#fed7aa" strokeWidth="1.2" strokeLinecap="round" />
+            <path d="M25 9l2-2M28 16h3M25 23l2 2" stroke="#fb923c" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        );
+
+      case 'drill_core_beam':
+        // Titan Drill Man: red chest beam from circular lens
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <circle cx="9" cy="16" r="6" fill="#7c2d12" stroke="#ea580c" strokeWidth="1.5" />
+            <circle cx="9" cy="16" r="3.2" fill="#ef4444" stroke="#fee2e2" strokeWidth="1" />
+            <path d="M15 16h13" stroke="#ef4444" strokeWidth="3.2" strokeLinecap="round" />
+            <path d="M15 16h11" stroke="#ffffff" strokeWidth="1.2" strokeLinecap="round" />
+            <path d="M25 12l4 4-4 4" stroke="#fca5a5" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        );
+
+      case 'drill_burrow':
+        // Titan Drill Man: spiral drill burrowing downwards into cracked ground
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <path d="M11 5h10l-2 6h-6l-2-6z" fill="#ea580c" stroke="#fdba74" strokeWidth="1.3" />
+            <path d="M13 11h6l-1.5 5h-3L13 11z" fill="#c2410c" stroke="#f97316" strokeWidth="1.3" />
+            <path d="M14.5 16h3L16 21l-1.5-5z" fill="#fed7aa" stroke="#fff7ed" strokeWidth="1" />
+            <path d="M4 22h24M6 25l4-1 6 3 6-3 4 1" stroke="#78350f" strokeWidth="1.8" strokeLinecap="round" />
+            <path d="M9 18l-3-2M23 18l3-2" stroke="#fb923c" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        );
+
+      case 'drill_fissure':
+        // Titan Drill Man: tectonic fissure line with glowing magma crack
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <path d="M3 27L10 18l5 4 6-12 8-5" stroke="#ef4444" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M3 27L10 18l5 4 6-12 8-5" stroke="#fef08a" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M10 18l-4-3M15 22l-1 5M21 10l3 2" stroke="#f97316" strokeWidth="1.4" strokeLinecap="round" />
+            <circle cx="10" cy="18" r="2" fill="#ffedd5" />
+            <circle cx="21" cy="10" r="2" fill="#ffedd5" />
+          </svg>
+        );
+
       default:
         // Graceful fallback: high-contrast emoji if no SVG match
         return <span className="text-base sm:text-lg leading-none">{fallbackEmoji ?? '⚔️'}</span>;

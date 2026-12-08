@@ -1,5 +1,5 @@
 import { CharacterId, EnemyId } from '../types/game';
-import { getLoadedSprite, LoadedSprite } from './spriteLoader';
+import { getLoadedSprite, LoadedSprite, SpriteKey } from './spriteLoader';
 
 export type AttackAnimKind =
   | 'none'
@@ -33,6 +33,10 @@ export type AttackAnimKind =
   | 'injured_speakerman_knife_stab'
   | 'injured_speakerman_knife_shot'
   | 'injured_speakerman_blasters'
+  | 'drill_punch'
+  | 'drill_core_beam'
+  | 'drill_burrow'
+  | 'drill_fissure'
   | 'clock_yellow_blaster'
   | 'clock_red_blaster'
   | 'clock_green_blaster'
@@ -158,6 +162,13 @@ export interface SpriteRenderOptions {
   detainerArmless?: boolean;
   detainerSelfHitSpark?: boolean;
   detainerRedEyeLaserActive?: boolean;
+  spriteKeyOverride?: SpriteKey;
+  accentOverride?: string;
+  infectedGt3Phase?: boolean;
+  infectedLaserActive?: boolean;
+  drillBurrowed?: boolean;
+  drillPunching?: boolean;
+  drillCoreBeamActive?: boolean;
 }
 
 function lobbyGagProgress(
@@ -701,6 +712,9 @@ function computeHeroPose(
     injuredAbsorbActive?: boolean;
     clockTimeStopActive?: boolean;
     clockSelfHealActive?: boolean;
+    drillBurrowed?: boolean;
+    drillPunching?: boolean;
+    drillCoreBeamActive?: boolean;
   }
 ) {
   const {
@@ -739,6 +753,9 @@ function computeHeroPose(
     injuredAbsorbActive = false,
     clockTimeStopActive = false,
     clockSelfHealActive = false,
+    drillBurrowed = false,
+    drillPunching = false,
+    drillCoreBeamActive = false,
   } = opts;
   const facingLeft = Math.cos(angle) < -0.05;
   let stepBounce = isMoving ? Math.abs(Math.sin(walkPhase)) * 6 : 0;
@@ -878,6 +895,12 @@ function computeHeroPose(
     bodyLean = -0.14 * castWave;
   } else if (charId === 'clockman' && (clockSelfHealActive || clockTimeStopActive)) {
     bodyLean = -0.05 + Math.sin(time * 7) * 0.02;
+  } else if (charId === 'drillman' && (drillCoreBeamActive || attackKind === 'drill_core_beam')) {
+    bodyLean = -0.12;
+  } else if (charId === 'drillman' && (drillPunching || attackKind === 'drill_punch')) {
+    bodyLean = 0.22 + Math.sin(time * 36) * 0.05;
+  } else if (charId === 'drillman' && attackKind === 'drill_fissure' && castAnim > 0) {
+    bodyLean = 0.32 * Math.sin(castAnim * Math.PI);
   } else if (lobbyTvEmote > 0) {
     bodyLean = -0.08 * lobbyTvEmote;
   } else if (lobbyClockEmote > 0) {
@@ -964,6 +987,22 @@ function computeHeroPose(
   } else if (isFlaming) {
     backArmAngle = 0.48 + Math.sin(time * 18) * 0.06;
     frontArmAngle = -0.48 - Math.sin(time * 18) * 0.06;
+  } else if (charId === 'drillman' && (drillPunching || attackKind === 'drill_punch')) {
+    const cycle = Math.sin(time * 36);
+    frontArmAngle = -1.25 + cycle * 0.45;
+    frontArmThrust = 20 + cycle * 14;
+    backArmAngle = -1.25 - cycle * 0.45;
+    backArmThrust = 20 - cycle * 14;
+  } else if (charId === 'drillman' && (drillCoreBeamActive || attackKind === 'drill_core_beam')) {
+    const vib = Math.sin(time * 38) * 0.04;
+    backArmAngle = 0.72 + vib;
+    frontArmAngle = -0.72 - vib;
+  } else if (charId === 'drillman' && attackKind === 'drill_fissure' && castAnim > 0) {
+    const slamWave = Math.sin(castAnim * Math.PI);
+    frontArmAngle = -0.25 + slamWave * 1.5;
+    backArmAngle = -0.25 + slamWave * 1.5;
+    frontArmThrust = 16 * slamWave;
+    backArmThrust = 16 * slamWave;
   } else if (attackKind === 'punch' && attackSwing > 0) {
     if (charId === 'injured_tvman' || charId === 'injured_titan') {
       backArmAngle = -1.65 * swingWave;
@@ -1314,6 +1353,8 @@ function getHeroMetrics(charId: CharacterId, loaded: LoadedSprite, radius: numbe
   const armTopY =
     charId === 'titan'
       ? neckY + 4
+      : charId === 'drillman'
+        ? Math.round(sh * 0.30)
       : charId === 'injured_titan'
         ? Math.round(sh * 0.305)
         : charId === 'pcman'
@@ -1332,6 +1373,8 @@ function getHeroMetrics(charId: CharacterId, loaded: LoadedSprite, radius: numbe
   const armBottomY =
     charId === 'titan'
       ? Math.min(sh, neckY + Math.round(sh * 0.50))
+      : charId === 'drillman'
+        ? Math.round(sh * 0.82)
       : charId === 'injured_titan'
         ? Math.round(sh * 0.82)
         : charId === 'pcman' || charId === 'executioner'
@@ -1352,6 +1395,8 @@ function getHeroMetrics(charId: CharacterId, loaded: LoadedSprite, radius: numbe
   const coreX =
     charId === 'titan'
       ? ox + ((torsoLeftX + torsoRightX) * 0.5 + 1) * scale
+      : charId === 'drillman'
+        ? ox + sw * 0.52 * scale
       : charId === 'injured_titan'
         ? ox + sw * 0.575 * scale
         : charId === 'tvman' || charId === 'injured_tvman'
@@ -1368,6 +1413,8 @@ function getHeroMetrics(charId: CharacterId, loaded: LoadedSprite, radius: numbe
   const coreY =
     charId === 'titan'
       ? oy + waistY * scale + sitDrop + (-(waistY - neckY + 3) * scale + 2 + (titanCoreSrcY - neckY) * scale) * breatheScale
+      : charId === 'drillman'
+        ? oy + sh * 0.40 * scale + sitDrop
       : charId === 'injured_titan'
         ? oy + sh * 0.367 * scale + sitDrop
         : charId === 'tvman' || charId === 'injured_tvman'
@@ -2086,8 +2133,9 @@ export function getHeroHandWorldPositions(
     speakerSoundBlastProgress: opts.speakerSoundBlastProgress ?? 0,
     injuredAbsorbActive: opts.injuredAbsorbActive ?? false,
   });
-  const loaded =
-    charId === 'titan'
+  const loaded = opts.spriteKeyOverride
+    ? getLoadedSprite(opts.spriteKeyOverride)
+    : charId === 'titan'
       ? getTitanSprite(opts.titanBattleMode)
       : charId === 'injured_titan'
         ? getLoadedSprite('injured_titan')
@@ -2487,6 +2535,9 @@ function drawArticulatedHero(
     injuredHeldOrb?: { color: string; coreColor: string } | null;
     clockTimeStopActive?: boolean;
     clockSelfHealActive?: boolean;
+    drillBurrowed?: boolean;
+    drillPunching?: boolean;
+    drillCoreBeamActive?: boolean;
   }
 ) {
   const {
@@ -2536,6 +2587,9 @@ function drawArticulatedHero(
     injuredHeldOrb = null,
     clockTimeStopActive = false,
     clockSelfHealActive = false,
+    drillBurrowed = false,
+    drillPunching = false,
+    drillCoreBeamActive = false,
   } = opts;
 
   const imgCanvas = hitFlash > 0 ? loaded.flashCanvas : loaded.canvas;
@@ -2578,6 +2632,9 @@ function drawArticulatedHero(
     injuredAbsorbActive,
     clockTimeStopActive,
     clockSelfHealActive,
+    drillBurrowed,
+    drillPunching,
+    drillCoreBeamActive,
   });
   const m = getHeroMetrics(charId, loaded, radius, time, pose.lobbySit);
   const {
@@ -2625,6 +2682,8 @@ function drawArticulatedHero(
 
   ctx.imageSmoothingEnabled = false;
 
+  const accentLight = accent === '#eab308' ? '#fef08a' : '#fecaca';
+
   // Jetpack thruster flame plumes behind Titan during Rush flight & Speaker Man during Jetpack/Spin/Lobby hover
   if (
     (charId === 'titan' && titanRushActive) ||
@@ -2638,12 +2697,12 @@ function drawArticulatedHero(
       for (const jx of [-radius * 0.28, radius * 0.28]) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        ctx.fillStyle = '#ef4444';
+        ctx.fillStyle = accent;
         ctx.globalAlpha = alphaOverride * 0.56 * flameScale;
         ctx.beginPath();
         ctx.ellipse(jx, shoulderY + radius * 0.62, radius * 0.13, radius * 0.46 * flameFlicker * flameScale, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#fecaca';
+        ctx.fillStyle = accentLight;
         ctx.globalAlpha = alphaOverride * 0.88 * flameScale;
         ctx.beginPath();
         ctx.ellipse(jx, shoulderY + radius * 0.46, radius * 0.065, radius * 0.22 * flameFlicker * flameScale, 0, 0, Math.PI * 2);
@@ -2654,12 +2713,12 @@ function drawArticulatedHero(
       for (const jy of [shoulderY + radius * 0.05, shoulderY + radius * 0.3]) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        ctx.fillStyle = isRedFlame ? '#ef4444' : '#38bdf8';
+        ctx.fillStyle = isRedFlame ? accent : '#38bdf8';
         ctx.globalAlpha = alphaOverride * 0.58;
         ctx.beginPath();
         ctx.ellipse(-radius * (0.75 + flameFlicker * 0.25), jy, radius * 0.58 * flameFlicker, radius * 0.15, -0.1, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = isRedFlame ? '#fecaca' : '#e0f2fe';
+        ctx.fillStyle = isRedFlame ? accentLight : '#e0f2fe';
         ctx.globalAlpha = alphaOverride * 0.92;
         ctx.beginPath();
         ctx.ellipse(-radius * 0.56, jy, radius * 0.28 * flameFlicker, radius * 0.075, -0.1, 0, Math.PI * 2);
@@ -2888,9 +2947,9 @@ function drawArticulatedHero(
         );
       }
       const spkGlow = blasting ? 0.68 + bass * 0.28 : 0.24 + bass * 0.46;
-      drawFastGlow(ctx, ox + sw * 0.28 * scale, oy + sh * 0.11 * scale, radius * (blasting ? 0.38 : 0.22 + bass * 0.12), '#ef4444', alphaOverride * spkGlow);
-      drawFastGlow(ctx, ox + sw * 0.62 * scale, oy + sh * 0.11 * scale, radius * (blasting ? 0.38 : 0.22 + bass * 0.12), '#ef4444', alphaOverride * spkGlow);
-      drawFastGlow(ctx, ox + sw * 0.86 * scale, oy + sh * 0.22 * scale, radius * (blasting ? 0.44 : 0.26 + bass * 0.14), '#ef4444', alphaOverride * spkGlow);
+      drawFastGlow(ctx, ox + sw * 0.28 * scale, oy + sh * 0.11 * scale, radius * (blasting ? 0.38 : 0.22 + bass * 0.12), accent, alphaOverride * spkGlow);
+      drawFastGlow(ctx, ox + sw * 0.62 * scale, oy + sh * 0.11 * scale, radius * (blasting ? 0.38 : 0.22 + bass * 0.12), accent, alphaOverride * spkGlow);
+      drawFastGlow(ctx, ox + sw * 0.86 * scale, oy + sh * 0.22 * scale, radius * (blasting ? 0.44 : 0.26 + bass * 0.14), accent, alphaOverride * spkGlow);
     } else {
       const leftSpkEnd = Math.round(sw * 0.305);
       const rightSpkStart = Math.round(sw * 0.695);
@@ -2910,15 +2969,17 @@ function drawArticulatedHero(
         spkH * scale
       );
       const spkGlow = blasting ? 0.72 + bass * 0.28 : 0.28 + bass * 0.55;
-      drawFastGlow(ctx, ox + sw * 0.16 * scale, oy + sh * 0.19 * scale, radius * (blasting ? 0.44 : 0.26 + bass * 0.14), '#ef4444', alphaOverride * spkGlow);
-      drawFastGlow(ctx, ox + sw * 0.84 * scale, oy + sh * 0.19 * scale, radius * (blasting ? 0.44 : 0.26 + bass * 0.14), '#ef4444', alphaOverride * spkGlow);
+      drawFastGlow(ctx, ox + sw * 0.16 * scale, oy + sh * 0.19 * scale, radius * (blasting ? 0.44 : 0.26 + bass * 0.14), accent, alphaOverride * spkGlow);
+      drawFastGlow(ctx, ox + sw * 0.84 * scale, oy + sh * 0.19 * scale, radius * (blasting ? 0.44 : 0.26 + bass * 0.14), accent, alphaOverride * spkGlow);
     }
 
     // Subtle pulsing sonic wave arcs from shoulder speakers during Speaker Man lobby bass groove
     if (lobbySpeakerGroove > 0.25) {
       const waveProg = (time * 2.4) % 1;
       ctx.save();
-      ctx.strokeStyle = `rgba(239, 68, 68, ${(1 - waveProg) * 0.75 * lobbySpeakerGroove})`;
+      ctx.strokeStyle = accent === '#eab308'
+        ? `rgba(234, 179, 8, ${(1 - waveProg) * 0.75 * lobbySpeakerGroove})`
+        : `rgba(239, 68, 68, ${(1 - waveProg) * 0.75 * lobbySpeakerGroove})`;
       ctx.lineWidth = 2.2;
       const wRad = radius * (0.22 + waveProg * 0.42);
       ctx.beginPath();
@@ -3207,6 +3268,26 @@ function drawArticulatedHero(
         drawStarFlare(ctx, tipX, tipY, radius * 0.44, '#f3e8ff', alphaOverride * 0.9);
       }
     }
+    if (charId === 'drillman' && (drillPunching || attackKind === 'drill_punch')) {
+      const drillTipX = (backArmSrcX - torsoLeftX) * scale + (backArmSrcW * 0.5) * scale;
+      const drillTipY = armDestY + backArmH * scale;
+      ctx.save();
+      ctx.strokeStyle = '#fdba74';
+      ctx.lineWidth = 2.2;
+      ctx.globalAlpha = alphaOverride * 0.9;
+      const spin = time * 45;
+      for (let r = 0; r < 3; r++) {
+        const rw = (7 + r * 5) * scale;
+        const rh = (3 + r * 1.8) * scale;
+        const ry = drillTipY - r * 5 * scale;
+        ctx.beginPath();
+        ctx.ellipse(drillTipX + Math.sin(spin + r * 1.5) * 2, ry, rw, rh, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      drawStarFlare(ctx, drillTipX, drillTipY, radius * 0.42, '#ffedd5', alphaOverride * 0.95);
+      drawFastGlow(ctx, drillTipX, drillTipY, radius * 0.55, '#f97316', alphaOverride * 0.85);
+      ctx.restore();
+    }
     ctx.restore();
   };
 
@@ -3285,8 +3366,8 @@ function drawArticulatedHero(
         : lobbySpeakerGroove > 0.35
           ? (0.45 + Math.abs(Math.sin(time * 12)) * 0.45) * lobbySpeakerGroove
           : Math.max(0.55, castAnim);
-      drawFastGlow(ctx, backBlasterLocalX, blasterLocalY, radius * 0.48, '#ef4444', alphaOverride * mAlpha);
-      drawStarFlare(ctx, backBlasterLocalX, blasterLocalY, radius * 0.38 * mAlpha, '#fecaca', alphaOverride);
+      drawFastGlow(ctx, backBlasterLocalX, blasterLocalY, radius * 0.48, accent, alphaOverride * mAlpha);
+      drawStarFlare(ctx, backBlasterLocalX, blasterLocalY, radius * 0.38 * mAlpha, accentLight, alphaOverride);
     }
     if (
       charId === 'injured_tvman' &&
@@ -3477,12 +3558,16 @@ function drawArticulatedHero(
     drawStarFlare(ctx, coreX, coreY, radius * 0.62, '#67e8f9', alphaOverride * 0.95);
   }
   if (speakerCoreFiring) {
-    drawStarFlare(ctx, coreX, coreY, radius * 0.66, '#fecaca', alphaOverride * 0.98);
+    drawStarFlare(ctx, coreX, coreY, radius * 0.66, accentLight, alphaOverride * 0.98);
   }
   if (tvmanCoreAbsorbing) {
     drawStarFlare(ctx, coreX, coreY, radius * 0.62, '#bbf7d0', alphaOverride * 0.95);
   } else if ((charId === 'tvman' || charId === 'injured_tvman') && tvmanCoreLaserActive) {
     drawStarFlare(ctx, coreX, coreY, radius * 0.65, '#e9d5ff', alphaOverride * 0.95);
+  }
+  if (charId === 'drillman' && (drillCoreBeamActive || attackKind === 'drill_core_beam')) {
+    drawStarFlare(ctx, coreX, coreY, radius * 0.76, '#fca5a5', alphaOverride * 0.98);
+    drawFastGlow(ctx, coreX, coreY, radius * 0.92, '#ef4444', alphaOverride * 0.9);
   }
 
   // 5. Head (plus Titan's side mini-cameras & TV Man's full ear TVs)
@@ -3887,8 +3972,8 @@ function drawArticulatedHero(
   // Speaker Man Blaster Muzzle Flash & Held / Twirling Knife
   if ((charId === 'speakerman' || charId === 'injured_speakerman') && (speakerSpinActive || ((attackKind === 'speaker_blasters' || attackKind === 'injured_speakerman_blasters') && castAnim > 0.1))) {
     const mAlpha = speakerSpinActive ? 0.9 : Math.max(0.55, castAnim);
-    drawFastGlow(ctx, frontBlasterLocalX, blasterLocalY, radius * 0.5, '#ef4444', alphaOverride * mAlpha);
-    drawStarFlare(ctx, frontBlasterLocalX, blasterLocalY, radius * 0.42 * mAlpha, '#fecaca', alphaOverride);
+    drawFastGlow(ctx, frontBlasterLocalX, blasterLocalY, radius * 0.5, accent, alphaOverride * mAlpha);
+    drawStarFlare(ctx, frontBlasterLocalX, blasterLocalY, radius * 0.42 * mAlpha, accentLight, alphaOverride);
   }
   if ((charId === 'speakerman' || charId === 'injured_speakerman') && (attackKind === 'speaker_knife' || attackKind === 'injured_speakerman_knife_stab' || attackKind === 'injured_speakerman_knife_shot') && attackSwing > 0 && !speakerKnifeMissing) {
     const prog = 1 - attackSwing;
@@ -3901,6 +3986,28 @@ function drawArticulatedHero(
     ctx.save();
     ctx.translate(frontBlasterLocalX * 0.9, blasterLocalY * 0.96);
     drawSpeakerKnifeAsset(ctx, radius * 1.05, time * 11, 0.78 * lobbySpeakerGroove, time);
+    ctx.restore();
+  }
+
+  // Drill Man spinning drill tip streaks and friction sparks at front drill fist
+  if (charId === 'drillman' && (drillPunching || attackKind === 'drill_punch')) {
+    const drillTipX = frontArmDestX + (frontArmSrcW * 0.5) * scale;
+    const drillTipY = armDestYShared + frontArmH * scale;
+    ctx.save();
+    ctx.strokeStyle = '#fdba74';
+    ctx.lineWidth = 2.2;
+    ctx.globalAlpha = alphaOverride * 0.9;
+    const spin = time * 45;
+    for (let r = 0; r < 3; r++) {
+      const rw = (7 + r * 5) * scale;
+      const rh = (3 + r * 1.8) * scale;
+      const ry = drillTipY - r * 5 * scale;
+      ctx.beginPath();
+      ctx.ellipse(drillTipX + Math.sin(spin + r * 1.5) * 2, ry, rw, rh, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    drawStarFlare(ctx, drillTipX, drillTipY, radius * 0.42, '#ffedd5', alphaOverride * 0.95);
+    drawFastGlow(ctx, drillTipX, drillTipY, radius * 0.55, '#f97316', alphaOverride * 0.85);
     ctx.restore();
   }
 
@@ -4878,17 +4985,26 @@ export function drawGt5DetachedArmSprite(
   hpRatio: number,
   time: number,
   firing: boolean,
-  hitFlash = 0
+  hitFlash = 0,
+  heroRadius = 0
 ) {
   const loaded = getLoadedSprite('gt5');
-  const scale = (radius * 2.52) / 115;
+  const armVisualRadius = heroRadius > 0 ? heroRadius : radius;
+  const scale = (armVisualRadius * 2.52) / 115;
 
   ctx.save();
   ctx.translate(x, y);
 
   // Hover glow thruster
   const hoverPulse = 0.78 + Math.sin(time * 22) * 0.22;
-  drawFastGlow(ctx, 0, 0, radius * 1.15 * hoverPulse, firing ? '#fde047' : '#f59e0b', firing ? 0.55 : 0.28);
+  drawFastGlow(
+    ctx,
+    0,
+    0,
+    armVisualRadius * 0.78 * hoverPulse,
+    firing ? '#fde047' : '#f59e0b',
+    firing ? 0.55 : 0.28
+  );
 
   ctx.save();
   ctx.rotate(angle - Math.PI / 2);
@@ -4900,8 +5016,8 @@ export function drawGt5DetachedArmSprite(
     const syScale = sh / 115;
     const rx = side === 'left' ? 0 : 62;
     const ry = 31;
-    const rw = 27;
-    const rh = 68;
+    const rw = side === 'left' ? 27 : 28;
+    const rh = 69;
     const cx = Math.max(0, Math.round(rx * sxScale));
     const cy = Math.max(0, Math.round(ry * syScale));
     const cw = Math.max(1, Math.min(sw - cx, Math.round(rw * sxScale)));
@@ -4910,19 +5026,19 @@ export function drawGt5DetachedArmSprite(
     ctx.drawImage(src, cx, cy, cw, ch, -(rw * 0.5) * scale, -(rh * 0.44) * scale, rw * scale, rh * scale);
   } else {
     ctx.fillStyle = hitFlash > 0 ? '#ffffff' : '#475569';
-    ctx.fillRect(-10, -24, 20, 48);
+    ctx.fillRect(-10 * scale, -24 * scale, 20 * scale, 48 * scale);
     ctx.fillStyle = '#f97316';
-    ctx.fillRect(-8, 12, 16, 12);
+    ctx.fillRect(-8 * scale, 12 * scale, 16 * scale, 12 * scale);
   }
   if (firing) {
-    drawStarFlare(ctx, 0, 26 * scale, radius * 0.72, '#fef08a', 0.92);
+    drawStarFlare(ctx, 0, 29 * scale, armVisualRadius * 0.36, '#fef08a', 0.92);
   }
   ctx.restore();
 
   // Mini overhead HP bar for flying arm drone
-  const bw = 48;
+  const bw = 54;
   const bh = 5;
-  const barY = -radius - 14;
+  const barY = -Math.max(radius, armVisualRadius * 0.72) - 14;
   ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
   ctx.fillRect(-bw / 2 - 1.5, barY - 1.5, bw + 3, bh + 3);
   ctx.fillStyle = hpRatio > 0.45 ? '#f59e0b' : '#ef4444';
@@ -5157,6 +5273,144 @@ function drawGt5HeroSprite(
   }
 }
 
+function drawDrillmanBurrowedSprite(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  opts: SpriteRenderOptions
+) {
+  const time = opts.time ?? 0;
+  const isMoving = opts.isMoving ?? false;
+  const angle = opts.angle ?? 0;
+  const alpha = opts.alphaOverride ?? 1;
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  // 1. Dark cracked pit / crater in the ground
+  ctx.save();
+  ctx.fillStyle = '#1c1917';
+  ctx.beginPath();
+  ctx.ellipse(0, radius * 0.1, radius * 0.95, radius * 0.48, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crater rim / earthen rocks
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#78350f';
+  ctx.stroke();
+
+  // Deep molten interior glow
+  const pitGrad = ctx.createRadialGradient(0, radius * 0.1, radius * 0.1, 0, radius * 0.1, radius * 0.9);
+  pitGrad.addColorStop(0, 'rgba(249, 115, 22, 0.75)');
+  pitGrad.addColorStop(0.5, 'rgba(180, 83, 9, 0.45)');
+  pitGrad.addColorStop(1, 'rgba(28, 25, 23, 0.95)');
+  ctx.fillStyle = pitGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, radius * 0.1, radius * 0.9, radius * 0.44, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Fissure cracks extending outward
+  ctx.strokeStyle = '#f97316';
+  ctx.lineWidth = 2.2;
+  ctx.globalAlpha = alpha * (0.6 + Math.sin(time * 12) * 0.3);
+  for (let i = 0; i < 6; i++) {
+    const crackAngle = (i * Math.PI) / 3 + Math.sin(i * 1.7) * 0.2;
+    const dist1 = radius * 0.75;
+    const dist2 = radius * (1.2 + Math.sin(i * 3.3 + time * 3) * 0.15);
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(crackAngle) * dist1, Math.sin(crackAngle) * dist1 * 0.5);
+    ctx.lineTo(
+      Math.cos(crackAngle + 0.15) * (dist1 + dist2) * 0.5,
+      Math.sin(crackAngle + 0.15) * (dist1 + dist2) * 0.25
+    );
+    ctx.lineTo(Math.cos(crackAngle) * dist2, Math.sin(crackAngle) * dist2 * 0.5);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 2. High-speed spinning drill crest / head poking out of the hole
+  ctx.save();
+  ctx.translate(0, -radius * 0.2);
+  const tilt = Math.cos(angle) < 0 ? -0.2 : 0.2;
+  ctx.rotate(tilt);
+
+  // Drill cone layers
+  const drillSpin = time * 38;
+  const layers = 5;
+  for (let l = 0; l < layers; l++) {
+    const layerY = -radius * 0.4 + l * (radius * 0.14);
+    const layerW = radius * (0.2 + l * 0.14);
+    const spinOffset = Math.sin(drillSpin + l * 1.2) * 4;
+
+    ctx.fillStyle = l % 2 === 0 ? '#ea580c' : '#9ca3af';
+    ctx.beginPath();
+    ctx.ellipse(spinOffset, layerY, layerW, radius * 0.08, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  // Drill tip glowing point
+  drawStarFlare(ctx, 0, -radius * 0.45, radius * 0.35, '#ffedd5', alpha * 0.9);
+  ctx.restore();
+
+  // 3. Spray of dirt rocks, chunks & fiery drill friction sparks
+  ctx.save();
+  for (let p = 0; p < 8; p++) {
+    const pPhase = (time * 8 + p * 0.6) % 1;
+    const pAngle = (p * Math.PI * 2) / 8 + Math.sin(p * 2.3) * 0.4;
+    const pDist = radius * (0.4 + pPhase * 0.9);
+    const px = Math.cos(pAngle) * pDist;
+    const py = Math.sin(pAngle) * pDist * 0.48 - Math.sin(pPhase * Math.PI) * (radius * 0.45);
+    const size = (1 - pPhase) * 4.5 + 1.5;
+
+    // Alternating rock chunks and molten sparks
+    if (p % 2 === 0) {
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(px - size / 2, py - size / 2, size, size);
+    } else {
+      ctx.fillStyle = '#f97316';
+      ctx.shadowColor = '#fdba74';
+      ctx.shadowBlur = 6;
+      ctx.beginPath();
+      ctx.arc(px, py, size * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  // 4. Moving ground churn trench
+  if (isMoving) {
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.65;
+    const churnGrad = ctx.createRadialGradient(
+      -Math.cos(angle) * radius * 0.6,
+      -Math.sin(angle) * radius * 0.3,
+      0,
+      -Math.cos(angle) * radius * 0.6,
+      -Math.sin(angle) * radius * 0.3,
+      radius * 0.8
+    );
+    churnGrad.addColorStop(0, 'rgba(120, 53, 15, 0.8)');
+    churnGrad.addColorStop(1, 'transparent');
+    ctx.fillStyle = churnGrad;
+    ctx.beginPath();
+    ctx.arc(
+      -Math.cos(angle) * radius * 0.6,
+      -Math.sin(angle) * radius * 0.3,
+      radius * 0.8,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
 export function drawHeroSprite(
   ctx: CanvasRenderingContext2D,
   charId: CharacterId,
@@ -5165,6 +5419,10 @@ export function drawHeroSprite(
   radius: number,
   opts: SpriteRenderOptions
 ) {
+  if (charId === 'drillman' && opts.drillBurrowed) {
+    drawDrillmanBurrowedSprite(ctx, x, y, radius, opts);
+    return;
+  }
   if (charId === 'mafia') {
     drawMafiaHeroSprite(ctx, x, y, radius, opts);
     return;
@@ -5225,6 +5483,9 @@ export function drawHeroSprite(
     injuredHeldOrb = null,
     clockTimeStopActive = false,
     clockSelfHealActive = false,
+    drillBurrowed = false,
+    drillPunching = false,
+    drillCoreBeamActive = false,
   } = opts;
 
   const pose = computeHeroPose(charId, {
@@ -5266,24 +5527,33 @@ export function drawHeroSprite(
     injuredAbsorbActive,
     clockTimeStopActive,
     clockSelfHealActive,
+    drillBurrowed,
+    drillPunching,
+    drillCoreBeamActive,
   });
   const facingLeft = pose.facingLeft;
   const stepBounce = pose.stepBounce;
   const bodyLean = pose.bodyLean;
   const accent =
-    charId === 'videotaper'
+    opts.accentOverride ??
+    (charId === 'videotaper'
       ? '#14f1d9'
       : charId === 'brute'
         ? '#3b82f6'
         : charId === 'pcman'
           ? '#00f5d4'
+          : charId === 'drillman'
+            ? '#f97316'
           : charId === 'executioner' || charId === 'speakerman' || charId === 'injured_speakerman'
             ? '#ef4444'
             : charId === 'tvman' || charId === 'injured_tvman'
               ? '#a855f7'
               : charId === 'clockman'
                 ? '#f59e0b'
-                : '#38bdf8';
+                : '#38bdf8');
+  const accentLight = accent === '#eab308' ? '#fef08a' : '#fecaca';
+  const accentRgb = accent === '#eab308' ? '234, 179, 8' : '239, 68, 68';
+  const accentLightRgb = accent === '#eab308' ? '254, 240, 138' : '254, 202, 202';
 
   ctx.save();
   ctx.globalAlpha = alphaOverride;
@@ -5506,7 +5776,7 @@ export function drawHeroSprite(
     for (let ring = 0; ring < 2; ring++) {
       const rRing = radius * (1.75 + ring * 0.4);
       const aStart = spinAng + ring * 2.1;
-      ctx.strokeStyle = ring === 0 ? '#ef4444' : '#fecaca';
+      ctx.strokeStyle = ring === 0 ? accent : accentLight;
       ctx.globalAlpha = alphaOverride * (ring === 0 ? 0.72 : 0.9);
       ctx.lineWidth = ring === 0 ? 11 : 4.5;
       ctx.lineCap = 'round';
@@ -5522,12 +5792,12 @@ export function drawHeroSprite(
     const pulse = 0.75 + Math.abs(Math.sin(time * 22)) * 0.25;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = `rgba(239, 68, 68, ${0.85 * (1 - u * 0.4) * pulse})`;
+    ctx.strokeStyle = `rgba(${accentRgb}, ${0.85 * (1 - u * 0.4) * pulse})`;
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.arc(0, -radius * 0.15, radius * (1.4 + ((time * 2.5) % 1) * 1.8), 0, Math.PI * 2);
     ctx.stroke();
-    ctx.strokeStyle = `rgba(254, 202, 202, ${0.65 * (1 - u * 0.4) * pulse})`;
+    ctx.strokeStyle = `rgba(${accentLightRgb}, ${0.65 * (1 - u * 0.4) * pulse})`;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.arc(0, -radius * 0.15, radius * (2.2 + ((time * 2.5 + 0.5) % 1) * 1.8), 0, Math.PI * 2);
@@ -5574,8 +5844,9 @@ export function drawHeroSprite(
   }
   ctx.rotate(bodyLean);
 
-  const loaded =
-    charId === 'titan'
+  const loaded = opts.spriteKeyOverride
+    ? getLoadedSprite(opts.spriteKeyOverride)
+    : charId === 'titan'
       ? getTitanSprite(titanBattleMode)
       : charId === 'injured_titan'
         ? getLoadedSprite('injured_titan')
@@ -5628,6 +5899,9 @@ export function drawHeroSprite(
       injuredHeldOrb,
       clockTimeStopActive,
       clockSelfHealActive,
+      drillBurrowed,
+      drillPunching,
+      drillCoreBeamActive,
     });
   } else {
     ctx.fillStyle = hitFlash > 0 ? '#ffffff' : '#94a3b8';
@@ -5740,6 +6014,35 @@ export function drawEnemySprite(
     ctx.lineTo(radius + 320, 0);
     ctx.stroke();
     ctx.restore();
+  }
+
+  if (enemyId === 'infected_speakerman') {
+    if (teleportAlpha < 0.15) {
+      ctx.globalAlpha = Math.max(0, teleportAlpha) * alphaOverride;
+    }
+    drawInfiniteEnemySprite(
+      ctx,
+      {
+        type: opts.infectedGt3Phase ? 'g_t_3' : 'infected_speakerman',
+        x: 0,
+        y: 0,
+        radius,
+        angle,
+        walkPhase,
+        isMoving,
+        hitFlash,
+        attackSwing,
+        castAnim,
+        phase: 1,
+        isCharging: isDashing,
+        laserActive: Boolean(opts.infectedLaserActive),
+        laserWindup: opts.laserWindup ?? 0,
+        screamProgress: opts.speakerSoundBlastProgress ?? 0,
+      },
+      time
+    );
+    ctx.restore();
+    return;
   }
 
   if (alphaOverride > 0.7) {
@@ -9074,6 +9377,444 @@ export function drawSandboxDummySprite(
     ctx.arc(0, 0, radius + 12, 0, Math.PI * 2);
     ctx.stroke();
   }
+
+  ctx.restore();
+}
+
+export type InfiniteEnemyRenderType =
+  | 'skibidi_human'
+  | 'giant_skibidi'
+  | 'large_rocket'
+  | 'triple_skibidi'
+  | 'g_t_1'
+  | 'g_t_3'
+  | 'infected_speakerman'
+  | 'skull'
+  | 'gman4'
+  | 'scientist'
+  | 'astrojuggernaut';
+
+export interface InfiniteEnemyRenderData {
+  type: InfiniteEnemyRenderType;
+  x: number;
+  y: number;
+  radius: number;
+  angle: number;
+  walkPhase: number;
+  isMoving: boolean;
+  hitFlash: number;
+  attackSwing: number;
+  castAnim: number;
+  phase: number;
+  isCharging?: boolean;
+  laserActive?: boolean;
+  laserWindup?: number;
+  screamProgress?: number;
+}
+
+export function drawInfiniteEnemySprite(
+  ctx: CanvasRenderingContext2D,
+  enemy: InfiniteEnemyRenderData,
+  time: number
+) {
+  const {
+    type,
+    x,
+    y,
+    radius,
+    angle,
+    walkPhase,
+    isMoving,
+    hitFlash,
+    attackSwing,
+    castAnim,
+    phase,
+    isCharging = false,
+    laserActive = false,
+    laserWindup = 0,
+    screamProgress = 0,
+  } = enemy;
+
+  if (type === 'skull' || type === 'gman4' || type === 'scientist' || type === 'astrojuggernaut') {
+    drawEnemySprite(ctx, type, x, y, radius, {
+      angle,
+      time,
+      walkPhase,
+      isMoving,
+      hitFlash,
+      attackSwing,
+      castAnim,
+      isDashing: isCharging,
+      chargeTelegraph: isCharging ? 0.8 : 0,
+      laserWindup,
+      juggLaserActive: type === 'astrojuggernaut' && laserActive,
+      juggMegaDashActive: type === 'astrojuggernaut' && isCharging,
+    });
+    return;
+  }
+
+  if (type === 'infected_speakerman') {
+    drawHeroSprite(ctx, 'speakerman', x, y, radius, {
+      angle,
+      time,
+      walkPhase,
+      isMoving,
+      hitFlash,
+      attackSwing,
+      castAnim,
+      attackKind:
+        screamProgress > 0
+          ? 'speaker_sound_blast'
+          : castAnim > 0.08
+            ? 'speaker_blasters'
+            : attackSwing > 0.08
+              ? 'punch'
+              : 'none',
+      isDashing: isCharging,
+      speakerCoreLaserActive: laserActive,
+      speakerSoundBlastProgress: screamProgress,
+      speakerJetpackActive: isMoving || isCharging,
+      spriteKeyOverride: 'inf_infected_speakerman',
+      accentOverride: '#eab308',
+    });
+    return;
+  }
+
+  const spriteKey: SpriteKey =
+    type === 'large_rocket'
+      ? 'inf_large_rocket'
+      : type === 'triple_skibidi'
+        ? 'inf_triple_skibidi'
+        : type === 'g_t_3'
+          ? 'inf_gt3'
+          : 'inf_skibidi_human';
+  const loaded = getLoadedSprite(spriteKey);
+
+  const facingLeft = Math.cos(angle) < 0;
+  const stepBounce = isMoving ? Math.abs(Math.sin(walkPhase)) * 4.5 : 0;
+  const swingWave = Math.sin(attackSwing * Math.PI);
+  const bodyLean = isCharging
+    ? 0.18
+    : attackSwing > 0
+      ? 0.09 * swingWave
+      : isMoving
+        ? Math.sin(walkPhase) * 0.03
+        : 0;
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Ground shadow
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.56)';
+  ctx.beginPath();
+  ctx.ellipse(0, radius * 1.14, radius * 0.92, radius * 0.32, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Triple Skibidi Phase 3 / G-T 3.0 Ram Charge aura
+  if (isCharging || (type === 'triple_skibidi' && phase >= 3)) {
+    const auraColor = type === 'triple_skibidi' ? '239, 68, 68' : '249, 115, 22';
+    const pulse = 0.78 + Math.sin(time * 20) * 0.22;
+    ctx.save();
+    ctx.strokeStyle = `rgba(${auraColor}, ${(isCharging ? 0.88 : 0.45) * pulse})`;
+    ctx.lineWidth = isCharging ? 4 : 2.5;
+    ctx.beginPath();
+    ctx.ellipse(0, radius * 1.1, radius * (isCharging ? 1.32 : 1.08), radius * (isCharging ? 0.48 : 0.38), 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (isCharging) {
+    ctx.save();
+    if (facingLeft) ctx.scale(-1, 1);
+    ctx.fillStyle = type === 'triple_skibidi' ? '#ef4444' : '#f97316';
+    ctx.globalAlpha = 0.42;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.ellipse(-radius * (0.7 + i * 0.42), (i - 1) * radius * 0.2, radius * 0.52, radius * 0.12, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  ctx.translate(0, -stepBounce);
+  if (facingLeft) {
+    ctx.scale(-1, 1);
+  }
+  ctx.rotate(bodyLean);
+
+  if (!loaded) {
+    ctx.fillStyle = hitFlash > 0 ? '#ffffff' : '#9ca3af';
+    ctx.fillRect(-radius * 0.44, -radius * 0.4, radius * 0.88, radius * 0.86);
+    ctx.beginPath();
+    ctx.arc(0, -radius * 0.72, radius * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  const imgCanvas = hitFlash > 0 ? loaded.flashCanvas : loaded.canvas;
+  const sw = loaded.width;
+  const sh = loaded.height;
+  const { neckY, waistY, torsoLeftX, torsoRightX, centerX } = loaded.bounds;
+  const targetH = radius * 2.45;
+  const scale = targetH / Math.max(1, sh);
+  const drawW = sw * scale;
+  const drawH = sh * scale;
+  const ox = -drawW * 0.5;
+  const oy = -drawH * 0.54;
+
+  const idleBreathe = Math.sin(time * 3.1) * 1.6;
+  const armTopY = Math.min(waistY - 2, neckY + 2);
+  const armH = Math.max(4, sh - armTopY - Math.round((sh - waistY) * 0.72));
+  const shoulderY = oy + (neckY + sh * 0.05) * scale + idleBreathe * 0.4;
+  const armDestY = -(neckY - armTopY + sh * 0.05) * scale;
+
+  const strideAmp = isCharging ? 0.62 : 0.48;
+  const liftAmp = isCharging ? 10 : 7;
+  const legSwing = isCharging ? -0.45 : isMoving ? Math.sin(walkPhase) * strideAmp : 0;
+  const legLiftL = isMoving ? Math.max(0, Math.sin(walkPhase)) * liftAmp : 0;
+  const legLiftR = isMoving ? Math.max(0, -Math.sin(walkPhase)) * liftAmp : 0;
+
+  let backArmAngle = isCharging ? -0.6 : isMoving ? -Math.sin(walkPhase) * 0.38 : Math.sin(time * 2.4) * 0.04;
+  let frontArmAngle = isCharging ? -0.75 : isMoving ? Math.sin(walkPhase) * 0.38 : -Math.sin(time * 2.4) * 0.04;
+  let frontArmThrust = 0;
+
+  if (attackSwing > 0) {
+    const punchCurve = Math.sin(attackSwing * Math.PI);
+    frontArmAngle = -0.35 - punchCurve * 1.45;
+    frontArmThrust = radius * 0.22 * punchCurve;
+    backArmAngle = 0.25 + punchCurve * 0.3;
+  } else if (type === 'large_rocket' && castAnim > 0.05) {
+    const recoil = Math.sin(castAnim * Math.PI);
+    frontArmAngle = -1.25 + recoil * 0.35;
+    backArmAngle = -1.15 + recoil * 0.35;
+  } else if (type === 'g_t_3' && (laserActive || laserWindup > 0)) {
+    const aim = laserActive ? Math.sin(time * 16) * 0.06 : 0;
+    frontArmAngle = -1.15 + aim;
+    backArmAngle = -1.05 - aim;
+  }
+
+  ctx.imageSmoothingEnabled = false;
+
+  // 1. Back Leg
+  const legH = Math.max(2, sh - waistY);
+  const hipY = oy + waistY * scale;
+  const legLSrcX = Math.max(0, torsoLeftX - 1);
+  const legLSrcW = Math.max(2, centerX + 1 - legLSrcX);
+  const legLPivotX = (torsoLeftX + centerX) * 0.5;
+  ctx.save();
+  ctx.translate(ox + legLPivotX * scale, hipY - legLiftL);
+  ctx.rotate(legSwing);
+  ctx.drawImage(imgCanvas, legLSrcX, waistY, legLSrcW, legH, (legLSrcX - legLPivotX) * scale, -2, legLSrcW * scale, legH * scale + 2);
+  ctx.restore();
+
+  // 2. Front Leg
+  const legRSrcX = Math.max(0, centerX - 1);
+  const legRSrcEnd = Math.min(sw, torsoRightX + 1);
+  const legRSrcW = Math.max(2, legRSrcEnd - legRSrcX);
+  const legRPivotX = (centerX + torsoRightX) * 0.5;
+  ctx.save();
+  ctx.translate(ox + legRPivotX * scale, hipY - legLiftR);
+  ctx.rotate(-legSwing);
+  ctx.drawImage(imgCanvas, legRSrcX, waistY, legRSrcW, legH, (legRSrcX - legRPivotX) * scale, -2, legRSrcW * scale, legH * scale + 2);
+  ctx.restore();
+
+  // 3. Back Arm
+  const backArmW = Math.max(2, torsoLeftX + 1);
+  const backHandX = (torsoLeftX * 0.4 - torsoLeftX) * scale;
+  const backHandY = armDestY + armH * scale * 0.85;
+  ctx.save();
+  ctx.translate(ox + torsoLeftX * scale, shoulderY);
+  ctx.rotate(backArmAngle);
+  ctx.drawImage(imgCanvas, 0, armTopY, backArmW, armH, -torsoLeftX * scale, armDestY, backArmW * scale, armH * scale);
+  if (type === 'large_rocket' && castAnim > 0.08) {
+    drawFastGlow(ctx, backHandX, backHandY, radius * 0.44 * castAnim, '#22c55e', 0.9);
+    drawStarFlare(ctx, backHandX, backHandY, radius * 0.36 * castAnim, '#fde047', 0.92);
+  }
+  if (type === 'g_t_3' && (laserActive || laserWindup > 0)) {
+    const fAlpha = laserActive ? 0.88 + Math.sin(time * 24) * 0.12 : laserWindup * 0.85;
+    drawFastGlow(ctx, backHandX, backHandY, radius * 0.36, '#f97316', fAlpha);
+    drawFastGlow(ctx, backHandX * 0.65, backHandY * 0.55, radius * 0.3, '#facc15', fAlpha);
+  }
+  ctx.restore();
+
+  // 4. Torso
+  const torsoW = Math.max(2, torsoRightX - torsoLeftX);
+  const torsoH = Math.max(2, waistY - neckY + 3);
+  const breatheScale = 1 + Math.sin(time * 3.1) * 0.025;
+  ctx.save();
+  ctx.translate(0, oy + waistY * scale);
+  ctx.scale(1, breatheScale);
+  ctx.drawImage(
+    imgCanvas,
+    torsoLeftX,
+    neckY,
+    torsoW,
+    torsoH,
+    ox + torsoLeftX * scale,
+    -torsoH * scale + 2,
+    torsoW * scale,
+    torsoH * scale
+  );
+  if (type === 'g_t_3' && (laserActive || laserWindup > 0)) {
+    const fAlpha = laserActive ? 0.9 : laserWindup * 0.8;
+    const shY = -torsoH * scale + sh * 0.08 * scale;
+    drawFastGlow(ctx, ox + (torsoLeftX + torsoW * 0.2) * scale, shY, radius * 0.28, '#f97316', fAlpha);
+    drawFastGlow(ctx, ox + (torsoLeftX + torsoW * 0.8) * scale, shY, radius * 0.28, '#f97316', fAlpha);
+  }
+  ctx.restore();
+
+  // 5. Head(s)
+  const headBobY = oy + neckY * scale + idleBreathe * 0.5;
+  const headTilt =
+    hitFlash > 0
+      ? -0.18
+      : attackSwing > 0
+        ? 0.12 * swingWave
+        : isMoving
+          ? Math.sin(walkPhase * 2) * 0.05
+          : Math.sin(time * 2.2) * 0.03;
+
+  if (type === 'triple_skibidi') {
+    const centerHeadL = Math.max(0, torsoLeftX - 2);
+    const centerHeadR = Math.min(sw, torsoRightX + 2);
+    const centerHeadW = Math.max(2, centerHeadR - centerHeadL);
+    const headSrcH = Math.max(2, neckY + 1);
+    const mainRageScale = phase >= 3 ? 1.12 : 1.0;
+
+    // Left shoulder head (only Phase 1)
+    if (phase <= 1) {
+      const lHeadW = Math.max(2, centerHeadL);
+      const lBob = Math.sin(time * 3.8 + 1.1) * 2 + (attackSwing > 0 ? swingWave * 5 : 0);
+      ctx.save();
+      ctx.translate(0, headBobY + lBob);
+      ctx.rotate(headTilt * 0.8);
+      ctx.drawImage(imgCanvas, 0, 0, lHeadW, headSrcH, ox, -headSrcH * scale, lHeadW * scale, headSrcH * scale);
+      ctx.restore();
+    } else {
+      // Scorched broken left shoulder stump
+      const stumpX = ox + centerHeadL * 0.52 * scale;
+      const stumpY = headBobY - headSrcH * 0.12 * scale;
+      ctx.save();
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.ellipse(stumpX, stumpY, radius * 0.16, radius * 0.09, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.beginPath();
+      ctx.arc(stumpX, stumpY - ((time * 18) % 14), radius * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Right shoulder head (Phase 1 and Phase 2)
+    if (phase <= 2) {
+      const rHeadX = centerHeadR;
+      const rHeadW = Math.max(2, sw - rHeadX);
+      const rBob = Math.sin(time * 3.8 + 2.4) * 2 + (attackSwing > 0 ? swingWave * 5 : 0);
+      ctx.save();
+      ctx.translate(0, headBobY + rBob);
+      ctx.rotate(-headTilt * 0.8);
+      ctx.drawImage(imgCanvas, rHeadX, 0, rHeadW, headSrcH, ox + rHeadX * scale, -headSrcH * scale, rHeadW * scale, headSrcH * scale);
+      ctx.restore();
+    } else {
+      // Scorched broken right shoulder stump
+      const stumpX = ox + (centerHeadR + (sw - centerHeadR) * 0.48) * scale;
+      const stumpY = headBobY - headSrcH * 0.12 * scale;
+      ctx.save();
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.ellipse(stumpX, stumpY, radius * 0.16, radius * 0.09, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.beginPath();
+      ctx.arc(stumpX, stumpY - ((time * 18 + 7) % 14), radius * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Main horned head (always present; enraged & larger in Phase 3)
+    ctx.save();
+    ctx.translate(ox + centerX * scale, headBobY);
+    ctx.rotate(headTilt);
+    ctx.scale(mainRageScale, mainRageScale);
+    if (phase >= 3) {
+      drawFastGlow(ctx, 0, -headSrcH * scale * 0.45, radius * 0.56, '#ef4444', 0.62 + Math.sin(time * 12) * 0.18);
+    }
+    ctx.drawImage(
+      imgCanvas,
+      centerHeadL,
+      0,
+      centerHeadW,
+      headSrcH,
+      (centerHeadL - centerX) * scale,
+      -headSrcH * scale,
+      centerHeadW * scale,
+      headSrcH * scale
+    );
+    ctx.restore();
+  } else {
+    const headSrcX = type === 'g_t_3' ? Math.max(0, torsoLeftX - 4) : 0;
+    const headSrcEnd = type === 'g_t_3' ? Math.min(sw, torsoRightX + 4) : sw;
+    const headSrcW = Math.max(2, headSrcEnd - headSrcX);
+    const headSrcH = Math.max(2, neckY + 1);
+    ctx.save();
+    ctx.translate(0, headBobY);
+    ctx.rotate(headTilt);
+    ctx.drawImage(
+      imgCanvas,
+      headSrcX,
+      0,
+      headSrcW,
+      headSrcH,
+      ox + headSrcX * scale,
+      -headSrcH * scale,
+      headSrcW * scale,
+      headSrcH * scale
+    );
+    if (type === 'g_t_1') {
+      const eyeY = -headSrcH * scale * 0.48;
+      const eyeLx = ox + (centerX - (torsoRightX - torsoLeftX) * 0.18) * scale;
+      const eyeRx = ox + (centerX + (torsoRightX - torsoLeftX) * 0.18) * scale;
+      const eyeIntensity = laserActive ? 0.96 : laserWindup > 0 ? 0.45 + laserWindup * 0.5 : 0.28;
+      drawFastGlow(ctx, eyeLx, eyeY, radius * (laserActive ? 0.28 : 0.15), '#ef4444', eyeIntensity);
+      drawFastGlow(ctx, eyeRx, eyeY, radius * (laserActive ? 0.28 : 0.15), '#ef4444', eyeIntensity);
+      if (laserActive || laserWindup > 0.35) {
+        drawStarFlare(ctx, eyeLx, eyeY, radius * 0.18, '#fef08a', eyeIntensity);
+        drawStarFlare(ctx, eyeRx, eyeY, radius * 0.18, '#fef08a', eyeIntensity);
+      }
+    } else if (type === 'g_t_3') {
+      const visorY = -headSrcH * scale * 0.48;
+      const visorX = ox + centerX * scale;
+      const vGlow = laserActive || isCharging ? 0.92 : laserWindup > 0 ? 0.55 + laserWindup * 0.4 : 0.32;
+      drawFastGlow(ctx, visorX, visorY, radius * 0.36, '#f97316', vGlow);
+    }
+    ctx.restore();
+  }
+
+  // 6. Front Arm
+  const frontArmSrcX = Math.max(0, torsoRightX - 1);
+  const frontArmW = Math.max(2, sw - frontArmSrcX);
+  const frontHandX = (sw - frontArmSrcX) * 0.65 * scale;
+  const frontHandY = armDestY + armH * scale * 0.85;
+  ctx.save();
+  ctx.translate(ox + torsoRightX * scale + frontArmThrust, shoulderY);
+  ctx.rotate(frontArmAngle);
+  ctx.drawImage(imgCanvas, frontArmSrcX, armTopY, frontArmW, armH, -1 * scale, armDestY, frontArmW * scale, armH * scale);
+  if (attackSwing > 0.15) {
+    drawFastGlow(ctx, frontHandX, frontHandY, radius * 0.42 * attackSwing, '#fb7185', 0.9);
+    drawStarFlare(ctx, frontHandX, frontHandY, radius * 0.3 * attackSwing, '#ffffff', 0.85);
+  }
+  if (type === 'large_rocket' && castAnim > 0.08) {
+    drawFastGlow(ctx, frontHandX, frontHandY, radius * 0.44 * castAnim, '#22c55e', 0.9);
+    drawStarFlare(ctx, frontHandX, frontHandY, radius * 0.36 * castAnim, '#fde047', 0.92);
+  }
+  if (type === 'g_t_3' && (laserActive || laserWindup > 0)) {
+    const fAlpha = laserActive ? 0.88 + Math.sin(time * 24) * 0.12 : laserWindup * 0.85;
+    drawFastGlow(ctx, frontHandX, frontHandY, radius * 0.36, '#f97316', fAlpha);
+    drawFastGlow(ctx, frontHandX * 0.65, frontHandY * 0.55, radius * 0.3, '#facc15', fAlpha);
+  }
+  ctx.restore();
 
   ctx.restore();
 }

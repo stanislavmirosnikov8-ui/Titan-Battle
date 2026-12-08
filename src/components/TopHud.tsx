@@ -229,19 +229,25 @@ export const TopHud: React.FC<TopHudProps> = ({
         </div>
       ) : (
         <div
-          className={`top-hud-card flex-1 min-w-0 bg-slate-950/90 border border-amber-400/80 clip-chamfer-sm shadow-[2px_2px_0px_#020617] ${
+          className={`top-hud-card flex-1 min-w-0 bg-slate-950/90 ${
+            hud.isInfinite ? 'border-emerald-400/85' : 'border-amber-400/80'
+          } border clip-chamfer-sm shadow-[2px_2px_0px_#020617] ${
             isCompact
-              ? 'max-w-[120px] p-1'
-              : 'max-w-[125px] md:max-w-[240px] p-1 md:p-1.5 sm:border-2'
+              ? 'max-w-[130px] p-1'
+              : 'max-w-[140px] md:max-w-[260px] p-1 md:p-1.5 sm:border-2'
           }`}
         >
           <div className="flex justify-between items-center mb-0.5 gap-1">
             <span
-              className={`top-hud-name font-display text-amber-300 truncate leading-none ${
-                isCompact ? 'text-[8px]' : 'text-[8.5px] md:text-xs'
-              }`}
+              className={`top-hud-name font-display truncate leading-none ${
+                hud.isInfinite ? 'text-emerald-300' : 'text-amber-300'
+              } ${isCompact ? 'text-[8px]' : 'text-[8.5px] md:text-xs'}`}
             >
-              {hud.bossName}
+              {hud.isInfinite
+                ? `ВОЛНА ${hud.infiniteWave ?? 1}${
+                    typeof hud.infiniteEnemyCount === 'number' ? ` · ${hud.infiniteEnemyCount} ВР.` : ''
+                  }`
+                : hud.bossName}
             </span>
             <span
               className={`top-hud-hp font-mono-num font-extrabold text-white shrink-0 leading-none ${

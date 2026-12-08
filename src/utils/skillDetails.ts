@@ -143,6 +143,12 @@ export const SKILL_DETAILS: Record<string, SkillMeta> = {
   gt5_battle_lasers: { englishName: 'Shoulder Lasers', damage: '200 DPS' },
   gt5_shield_bash: { englishName: 'Shield Rush', damage: '200 DMG' },
   gt5_mode_normal: { englishName: 'Normal Mode', damage: 'Stance Switch' },
+
+  // Titan Drill Man
+  drill_punch: { englishName: 'Drill Barrage', damage: '20 / 0.1s (0.3s)' },
+  drill_core_beam: { englishName: 'Core Beam', damage: '200 DPS (1.0s)' },
+  drill_burrow: { englishName: 'Burrow Dig', damage: 'Stealth + 20 DPS (5s)' },
+  drill_fissure: { englishName: 'Map Fissure', damage: '10 DPS (15s)' },
 };
 
 export function getSkillEnglishName(skillId: string, fallbackName: string): string {

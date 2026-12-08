@@ -37,7 +37,12 @@ export type SpriteKey =
   | 'watchman_sword'
   | 'gt5'
   | 'gt5_combat'
-  | 'sandbox_dummy';
+  | 'sandbox_dummy'
+  | 'inf_skibidi_human'
+  | 'inf_large_rocket'
+  | 'inf_triple_skibidi'
+  | 'inf_gt3'
+  | 'inf_infected_speakerman';
 
 const SPRITE_URLS: Partial<Record<SpriteKey, string>> = {
   videotaper: './assets/aistudio/IMG_20261201_213351_489_6f940939.jpg',
@@ -51,6 +56,7 @@ const SPRITE_URLS: Partial<Record<SpriteKey, string>> = {
   upgrade_scientist: './assets/aistudio/image_0180bbb6.png',
   gt5: './assets/aistudio/____________330_20261206224349_ef046c8c.png',
   gt5_combat: './assets/aistudio/____________330_20261206224514_4947605e.png',
+  drillman: './assets/aistudio/____________295_20261208130805_e66665c1.png',
   exec_coil: './assets/aistudio/5224577654458099744_e5c1bb63.jpg',
   exec_scythe_cross: './assets/aistudio/5224577654458099742_90cd27e2.jpg',
   exec_scythe_blade: './assets/aistudio/5226559700260824304_8e5a3402.jpg',
@@ -73,6 +79,11 @@ const SPRITE_URLS: Partial<Record<SpriteKey, string>> = {
   watchman: './assets/aistudio/photo_2026-12-06_14-05-20_63c93a85.jpg',
   watchman_sword: './assets/aistudio/photo_2026-12-06_14-05-24_4bb58cc1.jpg',
   sandbox_dummy: './assets/aistudio/photo_2026-12-04_21-57-24_c0850eab.jpg',
+  inf_skibidi_human: './assets/aistudio/____________336_20261207105527_b943b981.png',
+  inf_large_rocket: './assets/aistudio/____________336_20261207105852_84f90465.png',
+  inf_triple_skibidi: './assets/aistudio/____________336_20261207105627_9ace3cb1.png',
+  inf_gt3: './assets/aistudio/____________337_20261207111221_e6ce4194.png',
+  inf_infected_speakerman: './assets/aistudio/____________338_20261207111747_9ba49719.png',
 };
 
 const BLACK_BG_KEYS = new Set<SpriteKey>([

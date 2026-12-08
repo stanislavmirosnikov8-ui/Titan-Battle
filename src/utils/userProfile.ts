@@ -68,6 +68,7 @@ const VALID_CHARACTER_IDS = new Set([
   'mafia',
   'upgrade_scientist',
   'gt5',
+  'drillman',
 ]);
 
 const DEFAULT_CLOUD_BACKEND = 'https://ais-dev-ql2sbaavh5d3brlpkda2f6-742002135758.europe-west2.run.app';
