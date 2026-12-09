@@ -115,6 +115,26 @@ export const ResultModal: React.FC<ResultModalProps> = ({
             </div>
           )}
 
+          {Boolean(lastResult?.masteryEarned && lastResult.masteryEarned > 0 && !isPvp) && (
+            <div className="bg-amber-950/70 border-2 border-amber-500/80 p-2.5 mb-4 flex items-center justify-between clip-chamfer-sm shadow-[2px_2px_0px_#020617]">
+              <div className="flex items-center gap-2.5">
+                <span className="text-2xl leading-none">🏆</span>
+                <div className="text-left">
+                  <div className="text-[11px] font-display font-black text-amber-300 uppercase tracking-wide">
+                    ОПЫТ МАСТЕРИ
+                  </div>
+                  <div className="text-[10px] text-amber-200/80">Для {currentHero.name}</div>
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="font-mono-num font-black text-amber-300 text-lg leading-none">
+                  +{lastResult?.masteryEarned} XP
+                </div>
+                <div className="text-[10px] font-display text-amber-300/80 mt-0.5">Мастери титана</div>
+              </div>
+            </div>
+          )}
+
           {lastResult && (
             <div className="bg-slate-950 border-2 border-slate-800 p-3 mb-4 grid grid-cols-2 gap-3 text-center">
               <div>

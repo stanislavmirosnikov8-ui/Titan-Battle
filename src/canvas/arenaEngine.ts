@@ -21,6 +21,18 @@ import {
   HudSnapshot,
 } from '../types/game';
 import {
+  CharMasteryMap,
+  BOSS_KILL_MASTERY_XP,
+  INFINITE_KILL_MASTERY_XP,
+  INFECTED_UTSM_KILL_MASTERY_XP,
+  getCharacterMasteryXp,
+  hasMasteryPerk,
+  getEffectiveHeroMaxHp,
+  getEffectiveHeroMaxShield,
+  getEffectiveHeroBaseSpeed,
+  getEffectiveHeroScale,
+} from '../data/mastery';
+import {
   AttackAnimKind,
   drawClockShuriken,
   drawDoomFloatingScreen,
@@ -182,6 +194,7 @@ interface CoopRemotePlayer {
   gt5LaserActive: boolean;
   gt5ShieldRushActive: boolean;
   gt5SlamPhase: number;
+  drillBurrowed: boolean;
 }
 
 interface ClockShuriken {
@@ -740,9 +753,27 @@ export class ArenaEngine {
   private eDetainerRedEyeLaserAngle = Math.PI;
   private eDetainerSelfPunchTick = 0;
 
+  // Semi-Titan Drill Man state
+  private pDrillPunchTimer = 0;
+  private pDrillPunchTick = 0;
+  private pDrillPunchTicksLeft = 0;
+  private pDrillPunchAngle = 0;
+  private pDrillCoreBeamTimer = 0;
+  private pDrillBurrowTimer = 0;
+  private pDrillBurrowTick = 0;
+  private drillFissures: Array<{
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    life: number;
+    maxLife: number;
+    tickTimer: number;
+  }> = [];
+
   // Sandbox mode state
   public isSandboxMode = false;
-  private sandboxEnemyKind: 'none' | 'boss' | 'dummy' | 'hero_dummy' = 'none';
+  private sandboxEnemyKind: 'none' | 'boss' | 'dummy' | 'hero_dummy' | 'infinite_enemy' = 'none';
   private sandboxDummyCharId: CharacterId = 'videotaper';
   private sandboxTimeStopped = false;
 
@@ -837,6 +868,7 @@ export class ArenaEngine {
   private oppGt5LaserActive = false;
   private oppGt5ShieldRushActive = false;
   private oppGt5SlamPhase = 0;
+  private oppDrillBurrowed = false;
   private oppLastDealtHitTime = 0;
 
   // Boss state
@@ -1092,6 +1124,31 @@ export class ArenaEngine {
     this.onEarnCoins = cb;
   }
 
+  private charMastery: CharMasteryMap = {};
+  private onEarnMastery?: (charId: CharacterId, amount: number) => void;
+  private battleMasteryEarned = 0;
+
+  public setCharMastery(map: CharMasteryMap) {
+    this.charMastery = { ...map };
+  }
+
+  public setOnEarnMastery(cb: (charId: CharacterId, amount: number) => void) {
+    this.onEarnMastery = cb;
+  }
+
+  private awardMasteryXp(charId: CharacterId, amount: number, textX?: number, textY?: number) {
+    if (this.isSandboxMode || this.isPvpMode) return;
+    const safe = Number.isFinite(amount) && amount > 0 ? Math.floor(amount) : 0;
+    if (safe <= 0) return;
+    this.battleMasteryEarned += safe;
+    const curr = Number(this.charMastery[charId] || 0);
+    this.charMastery[charId] = curr + safe;
+    this.onEarnMastery?.(charId, safe);
+    if (typeof textX === 'number' && typeof textY === 'number') {
+      this.spawnFloatingText(textX, textY, `+${safe} 🏆 МАСТЕРИ`, '#f59e0b', true);
+    }
+  }
+
   public setClockmanSkipFar(far: boolean) {
     this.clockmanSkipFar = far;
   }
@@ -1175,6 +1232,7 @@ export class ArenaEngine {
     this.sandboxTimeStopped = false;
     this.onPvpSyncState = undefined;
     this.onPvpEvent = undefined;
+    this.battleMasteryEarned = 0;
     this.charId = charId;
     this.enemyId = enemyId;
 
@@ -1191,10 +1249,12 @@ export class ArenaEngine {
     this.pvy = 0;
     this.pAngle = 0;
     const pvpMult = this.isPvpMode ? 6 : 1;
-    this.pHp = hero.maxHp * pvpMult;
-    this.pMaxHp = hero.maxHp * pvpMult;
-    this.pShield = hero.maxShield * pvpMult;
-    this.pMaxShield = hero.maxShield * pvpMult;
+    const effMaxHp = getEffectiveHeroMaxHp(charId, hero.maxHp, this.charMastery) * pvpMult;
+    const effMaxShield = getEffectiveHeroMaxShield(charId, hero.maxShield, this.charMastery) * pvpMult;
+    this.pHp = effMaxHp;
+    this.pMaxHp = effMaxHp;
+    this.pShield = effMaxShield;
+    this.pMaxShield = effMaxShield;
     this.pRadius = hero.radius;
     this.pHitFlash = 0;
     this.pSwing = 0;
@@ -1205,7 +1265,7 @@ export class ArenaEngine {
     this.pDashTimer = 0;
     this.pFlameTimer = 0;
     this.cooldowns = hero.skills.map(() => 0);
-    this.pScaleMultiplier = charId === 'upgrade_scientist' ? 1.3 : charId === 'gt5' ? 1.5 : 1;
+    this.pScaleMultiplier = getEffectiveHeroScale(charId, this.charMastery);
     this.pStompTimer = 0;
     this.pStompExecuted = false;
     this.pCoreLaserSlowTimer = 0;
@@ -1432,6 +1492,14 @@ export class ArenaEngine {
     this.pGt5MissMeBannerTimer = 0;
     this.pGt5MissMeShoulderLaserTimer = 0;
     this.pGt5MissMeArmLaserTimer = 0;
+    this.pDrillPunchTimer = 0;
+    this.pDrillPunchTick = 0;
+    this.pDrillPunchTicksLeft = 0;
+    this.pDrillPunchAngle = 0;
+    this.pDrillCoreBeamTimer = 0;
+    this.pDrillBurrowTimer = 0;
+    this.pDrillBurrowTick = 0;
+    this.drillFissures = [];
     this.pScreenImmunityTextCd = 0;
     this.eGeneralStunTimer = 0;
     this.allyGeneralStunTimer = 0;
@@ -1688,7 +1756,7 @@ export class ArenaEngine {
       alive:
         !this.isInfiniteMode &&
         this.eHp > 0 &&
-        !(this.isSandboxMode && this.sandboxEnemyKind === 'none') &&
+        !(this.isSandboxMode && (this.sandboxEnemyKind === 'none' || this.sandboxEnemyKind === 'infinite_enemy')) &&
         !(this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') &&
         !(this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene') &&
         doomMainTargetable,
@@ -2092,11 +2160,106 @@ export class ArenaEngine {
   }
 
   private awardInfiniteCoins(amount: number) {
-    if (amount <= 0) return;
+    if (!this.isInfiniteMode || amount <= 0) return;
     this.onEarnCoins?.(amount);
     if (this.isCoopMode && this.isCoopHost && this.coopPeers.size > 0) {
       this.onCoopEvent?.({ kind: 'coop_earn_coins', amount });
     }
+  }
+
+  private getInfiniteEnemySpec(type: InfiniteEnemyRenderType): {
+    name: string;
+    hp: number;
+    radius: number;
+    speed: number;
+    accentHex: string;
+    coinReward: number;
+  } {
+    switch (type) {
+      case 'skibidi_human':
+        return { name: 'Skibidi Human', hp: 50, radius: 24, speed: 185, accentHex: '#94a3b8', coinReward: 5 };
+      case 'giant_skibidi':
+        return { name: 'Giant Skibidi Human', hp: 400, radius: 52, speed: 148, accentHex: '#cbd5e1', coinReward: 20 };
+      case 'large_rocket':
+        return { name: 'Large Rocket Skibidi', hp: 375, radius: 39, speed: 165, accentHex: '#84cc16', coinReward: 30 };
+      case 'triple_skibidi':
+        return { name: 'Triple Skibidi Human', hp: 900, radius: 58, speed: 145, accentHex: '#f87171', coinReward: 25 };
+      case 'g_t_1':
+        return { name: 'G-T 1.0', hp: 750, radius: 52, speed: 185, accentHex: '#fbbf24', coinReward: 70 };
+      case 'g_t_3':
+        return { name: 'G-T 3.0', hp: 1000, radius: 54, speed: 200, accentHex: '#fb923c', coinReward: 120 };
+      case 'infected_speakerman':
+        return {
+          name: 'Infected Upgrade Titan Speaker Man',
+          hp: 1350,
+          radius: 58,
+          speed: 195,
+          accentHex: '#eab308',
+          coinReward: 180,
+        };
+      case 'skull':
+        return { name: 'Skibidi Scull', hp: 675, radius: 45, speed: 290, accentHex: '#f59e0b', coinReward: 80 };
+      case 'gman4':
+        return { name: 'G-T 4.0', hp: 1475, radius: 52, speed: 205, accentHex: '#fbbf24', coinReward: 150 };
+      case 'scientist':
+        return { name: 'Skibidi Scientis', hp: 1750, radius: 58, speed: 180, accentHex: '#a3e635', coinReward: 180 };
+      case 'astrojuggernaut':
+        return { name: 'Astro Juggernaut', hp: 2700, radius: 54, speed: 220, accentHex: '#ef4444', coinReward: 250 };
+    }
+  }
+
+  private createInfiniteEnemyState(
+    type: InfiniteEnemyRenderType,
+    name: string,
+    hp: number,
+    radius: number,
+    speed: number,
+    accentHex: string,
+    coinReward: number,
+    ex: number,
+    ey: number
+  ): InfiniteEnemyState {
+    const id = `${this.infiniteNextEnemyId++}`;
+    const angToPlayer = Math.atan2(this.py - ey, this.px - ex);
+    return {
+      id,
+      type,
+      name,
+      x: ex,
+      y: ey,
+      targetX: ex,
+      targetY: ey,
+      vx: 0,
+      vy: 0,
+      angle: angToPlayer,
+      targetAngle: angToPlayer,
+      hp,
+      maxHp: hp,
+      radius,
+      speed,
+      accentHex,
+      coinReward,
+      phase: 1,
+      walkPhase: Math.random() * Math.PI * 2,
+      isMoving: false,
+      hitFlash: 0,
+      attackSwing: 0,
+      castAnim: 0,
+      meleeCd: 0.4 + Math.random() * 0.5,
+      specialCd: 2.0 + Math.random() * 2.0,
+      secondaryCd: 3.5 + Math.random() * 2.0,
+      tertiaryCd: 5.0 + Math.random() * 2.0,
+      laserTimer: 0,
+      laserWindup: 0,
+      laserAngle: angToPlayer,
+      laserTick: 0,
+      screamTimer: 0,
+      screamTick: 0,
+      ramTimer: 0,
+      ramWindup: 0,
+      ramAngle: angToPlayer,
+      ramHitDone: false,
+    };
   }
 
   private spawnInfiniteWave(waveNum: number) {
@@ -2122,47 +2285,9 @@ export class ArenaEngine {
         ey = Math.max(radius + 32, Math.min(ARENA_H - radius - 32, res.y));
         if (Math.hypot(ex - this.px, ey - this.py) > 220) break;
       }
-      const id = `${this.infiniteNextEnemyId++}`;
-      const angToPlayer = Math.atan2(this.py - ey, this.px - ex);
-      this.infiniteEnemies.push({
-        id,
-        type,
-        name,
-        x: ex,
-        y: ey,
-        targetX: ex,
-        targetY: ey,
-        vx: 0,
-        vy: 0,
-        angle: angToPlayer,
-        targetAngle: angToPlayer,
-        hp,
-        maxHp: hp,
-        radius,
-        speed,
-        accentHex,
-        coinReward,
-        phase: 1,
-        walkPhase: Math.random() * Math.PI * 2,
-        isMoving: false,
-        hitFlash: 0,
-        attackSwing: 0,
-        castAnim: 0,
-        meleeCd: 0.4 + Math.random() * 0.5,
-        specialCd: 2.0 + Math.random() * 2.0,
-        secondaryCd: 3.5 + Math.random() * 2.0,
-        tertiaryCd: 5.0 + Math.random() * 2.0,
-        laserTimer: 0,
-        laserWindup: 0,
-        laserAngle: angToPlayer,
-        laserTick: 0,
-        screamTimer: 0,
-        screamTick: 0,
-        ramTimer: 0,
-        ramWindup: 0,
-        ramAngle: angToPlayer,
-        ramHitDone: false,
-      });
+      this.infiniteEnemies.push(
+        this.createInfiniteEnemyState(type, name, hp, radius, speed, accentHex, coinReward, ex, ey)
+      );
     };
 
     const spawnHuman = (n: number) => {
@@ -2244,7 +2369,13 @@ export class ArenaEngine {
         this.awardInfiniteCoins(25);
         this.sfx.explosion(0.32);
         this.spawnBurst(en.x, en.y - en.radius * 0.4, '#ef4444', 18);
-        this.spawnFloatingText(en.x, en.y - en.radius - 28, '💀 ГОЛОВА 1 ПОВЕРЖЕНА! +25 🪙', '#fbbf24', true);
+        this.spawnFloatingText(
+          en.x,
+          en.y - en.radius - 28,
+          this.isInfiniteMode ? '💀 ГОЛОВА 1 ПОВЕРЖЕНА! +25 🪙' : '💀 ГОЛОВА 1 ПОВЕРЖЕНА!',
+          '#fbbf24',
+          true
+        );
       } else if (en.phase < 3 && en.hp <= 300 && en.hp > 0) {
         if (en.phase === 1) {
           this.awardInfiniteCoins(50);
@@ -2255,7 +2386,13 @@ export class ArenaEngine {
         en.specialCd = 2.0; // Ready to ram soon
         this.sfx.explosion(0.36);
         this.spawnBurst(en.x, en.y - en.radius * 0.4, '#ef4444', 22);
-        this.spawnFloatingText(en.x, en.y - en.radius - 28, '🔥 ГЛАВНАЯ ГОЛОВА! +25 🪙', '#f87171', true);
+        this.spawnFloatingText(
+          en.x,
+          en.y - en.radius - 28,
+          this.isInfiniteMode ? '🔥 ГЛАВНАЯ ГОЛОВА! +25 🪙' : '🔥 ГЛАВНАЯ ГОЛОВА!',
+          '#f87171',
+          true
+        );
       }
     }
 
@@ -2266,7 +2403,20 @@ export class ArenaEngine {
       this.awardInfiniteCoins(reward);
       this.sfx.explosion(en.radius > 44 ? 0.34 : 0.2);
       this.spawnBurst(en.x, en.y, en.accentHex, en.radius > 44 ? 22 : 12);
-      this.spawnFloatingText(en.x, en.y - en.radius - 16, `+${reward} 🪙`, '#facc15', reward >= 50);
+      if (this.isInfiniteMode) {
+        this.spawnFloatingText(en.x, en.y - en.radius - 16, `+${reward} 🪙`, '#facc15', reward >= 50);
+      } else {
+        this.spawnFloatingText(en.x, en.y - en.radius - 16, `💀 ${en.name}`, '#facc15', true);
+      }
+      if (!this.isSandboxMode && !this.isPvpMode) {
+        const masteryReward = INFINITE_KILL_MASTERY_XP[en.type] ?? 0;
+        if (masteryReward > 0) {
+          this.awardMasteryXp(this.charId, masteryReward, en.x, en.y - en.radius - 40);
+          if (this.isCoopMode) {
+            this.onCoopEvent?.({ kind: 'coop_earn_mastery', amount: masteryReward });
+          }
+        }
+      }
     }
   }
 
@@ -2313,7 +2463,8 @@ export class ArenaEngine {
     const localVisible =
       !(this.isCoopMode && this.coopDowned) &&
       this.pHp > 0 &&
-      !(this.charId === 'gt5' && this.pGt5InvisibleTimer > 0);
+      !(this.charId === 'gt5' && this.pGt5InvisibleTimer > 0) &&
+      !(this.charId === 'drillman' && this.pDrillBurrowTimer > 0);
     if (localVisible) {
       const d = Math.hypot(this.px - ex, this.py - ey);
       if (d < bestDist) {
@@ -2325,6 +2476,7 @@ export class ArenaEngine {
       for (const peer of this.coopPeers.values()) {
         if (!peer.alive || peer.hp <= 0) continue;
         if (peer.character === 'gt5' && peer.gt5Invisible) continue;
+        if (peer.character === 'drillman' && peer.drillBurrowed) continue;
         const hDef = CHARACTERS[peer.character] ?? CHARACTERS.videotaper;
         const d = Math.hypot(peer.x - ex, peer.y - ey);
         if (d < bestDist) {
@@ -2380,7 +2532,7 @@ export class ArenaEngine {
   }
 
   private updateInfiniteMode(dt: number) {
-    if (!this.isInfiniteMode) return;
+    if (!this.isInfiniteMode && !this.isSandboxInfiniteActive()) return;
     for (const b of this.infiniteBuildings) {
       if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt);
     }
@@ -2861,8 +3013,15 @@ export class ArenaEngine {
       }
     }
 
-    // Check wave completion with short 1.2s breather
+    // Check wave completion with short 1.2s breather (or finish sandbox infinite wave)
     if (this.infiniteEnemies.length === 0) {
+      if (this.isSandboxInfiniteActive()) {
+        this.sandboxEnemyKind = 'none';
+        this.clearEnemyHazards();
+        this.spawnFloatingText(this.px, this.py - 64, '💀 ЦЕЛИ УНИЧТОЖЕНЫ', '#fbbf24', true);
+        this.emitHud();
+        return;
+      }
       if (this.infiniteWaveTransitionTimer <= 0) {
         const reward =
           this.infiniteWave <= 5 ? 20 :
@@ -3249,6 +3408,13 @@ export class ArenaEngine {
     this.pGt5MissMeBannerTimer = 0;
     this.pGt5MissMeShoulderLaserTimer = 0;
     this.pGt5MissMeArmLaserTimer = 0;
+    this.pDrillPunchTimer = 0;
+    this.pDrillPunchTick = 0;
+    this.pDrillPunchTicksLeft = 0;
+    this.pDrillCoreBeamTimer = 0;
+    this.pDrillBurrowTimer = 0;
+    this.pDrillBurrowTick = 0;
+    this.drillFissures = [];
     for (const p of this.projectiles) {
       if (p.uscFrozen) {
         const ang = Math.atan2(p.vy, p.vx) || 0;
@@ -3282,11 +3448,58 @@ export class ArenaEngine {
     this.emitHud();
   }
 
+  private isSandboxInfiniteActive(): boolean {
+    return this.isSandboxMode && this.sandboxEnemyKind === 'infinite_enemy';
+  }
+
+  public sandboxSpawnInfiniteEnemy(enemyType: InfiniteEnemyRenderType) {
+    if (!this.isSandboxMode) return;
+    const spec = this.getInfiniteEnemySpec(enemyType);
+    if (this.sandboxEnemyKind !== 'infinite_enemy') {
+      this.clearEnemyHazards();
+      this.infiniteEnemies = [];
+      this.eHp = 0;
+      this.eMaxHp = 0;
+    }
+    this.sandboxEnemyKind = 'infinite_enemy';
+    const basePos = this.getSandboxSpawnPoint(spec.radius, 320);
+    const jx = this.infiniteEnemies.length > 0 ? (Math.random() - 0.5) * 180 : 0;
+    const jy = this.infiniteEnemies.length > 0 ? (Math.random() - 0.5) * 180 : 0;
+    const sx = Math.max(spec.radius + 40, Math.min(ARENA_W - spec.radius - 40, basePos.x + jx));
+    const sy = Math.max(spec.radius + 40, Math.min(ARENA_H - spec.radius - 40, basePos.y + jy));
+    const en = this.createInfiniteEnemyState(
+      enemyType,
+      spec.name,
+      spec.hp,
+      spec.radius,
+      spec.speed,
+      spec.accentHex,
+      spec.coinReward,
+      sx,
+      sy
+    );
+    this.infiniteEnemies.push(en);
+    this.sfx.dash();
+    this.shockwaves.push({
+      x: sx,
+      y: sy,
+      radius: 18,
+      maxRadius: 145,
+      color: spec.accentHex,
+      life: 0.36,
+      maxLife: 0.36,
+    });
+    this.spawnBurst(sx, sy, spec.accentHex, 16);
+    this.spawnFloatingText(sx, sy - spec.radius - 24, `⚡ ${spec.name} (${spec.hp} HP)`, spec.accentHex, true);
+    this.emitHud();
+  }
+
   public sandboxSpawnBoss(enemyId: EnemyId) {
     if (!this.isSandboxMode) return;
     const boss = ENEMIES[enemyId];
     if (!boss) return;
     this.clearEnemyHazards();
+    this.infiniteEnemies = [];
     this.enemyId = enemyId;
     this.sandboxEnemyKind = 'boss';
     const pos = this.getSandboxSpawnPoint(boss.radius, 340);
@@ -3409,6 +3622,7 @@ export class ArenaEngine {
   public sandboxSpawnDummy() {
     if (!this.isSandboxMode) return;
     this.clearEnemyHazards();
+    this.infiniteEnemies = [];
     this.enemyId = 'gman4';
     this.sandboxEnemyKind = 'dummy';
     const radius = 46;
@@ -3444,6 +3658,7 @@ export class ArenaEngine {
     const hero = CHARACTERS[charId];
     if (!hero) return;
     this.clearEnemyHazards();
+    this.infiniteEnemies = [];
     this.enemyId = 'gman4';
     this.sandboxEnemyKind = 'hero_dummy';
     this.sandboxDummyCharId = charId;
@@ -3517,6 +3732,7 @@ export class ArenaEngine {
     this.sandboxEnemyKind = 'none';
     this.eHp = 0;
     this.eMaxHp = 0;
+    this.infiniteEnemies = [];
     this.clockShurikens = [];
     this.clearEnemyHazards();
     this.spawnFloatingText(this.px, this.py - 62, '🧹 АРЕНА ОЧИЩЕНА', '#94a3b8', true);
@@ -3716,6 +3932,7 @@ export class ArenaEngine {
     if (typeof state.gt5LaserActive === 'boolean') this.oppGt5LaserActive = state.gt5LaserActive;
     if (typeof state.gt5ShieldRushActive === 'boolean') this.oppGt5ShieldRushActive = state.gt5ShieldRushActive;
     if (typeof state.gt5SlamPhase === 'number') this.oppGt5SlamPhase = state.gt5SlamPhase;
+    if (typeof state.drillBurrowed === 'boolean') this.oppDrillBurrowed = state.drillBurrowed;
   }
 
   public applyRemoteEvent(event: any) {
@@ -3997,6 +4214,7 @@ export class ArenaEngine {
           gt5LaserActive: false,
           gt5ShieldRushActive: false,
           gt5SlamPhase: 0,
+          drillBurrowed: false,
         });
       }
     });
@@ -4107,6 +4325,7 @@ export class ArenaEngine {
     if (typeof state.gt5LaserActive === 'boolean') peer.gt5LaserActive = state.gt5LaserActive;
     if (typeof state.gt5ShieldRushActive === 'boolean') peer.gt5ShieldRushActive = state.gt5ShieldRushActive;
     if (typeof state.gt5SlamPhase === 'number') peer.gt5SlamPhase = state.gt5SlamPhase;
+    if (typeof state.drillBurrowed === 'boolean') peer.drillBurrowed = state.drillBurrowed;
   }
 
   public applyCoopBossSync(state: any) {
@@ -4366,6 +4585,14 @@ export class ArenaEngine {
         const amt = Math.max(0, Math.round(Number(event.amount || 0)));
         if (amt > 0) {
           this.onEarnCoins?.(amt);
+        }
+        break;
+      }
+      case 'coop_earn_mastery': {
+        if (this.isCoopHost) break;
+        const amt = Math.max(0, Math.round(Number(event.amount || 0)));
+        if (amt > 0) {
+          this.awardMasteryXp(this.charId, amt, this.px, this.py - this.pRadius - 32);
         }
         break;
       }
@@ -4738,7 +4965,12 @@ export class ArenaEngine {
 
   private pickCoopBossTarget(): { id: string; x: number; y: number; radius: number; scale: number; isDashing: boolean } | null {
     const candidates: Array<{ id: string; x: number; y: number; radius: number; scale: number; isDashing: boolean; dist: number }> = [];
-    if (!this.coopDowned && this.pHp > 0 && !(this.charId === 'gt5' && this.pGt5InvisibleTimer > 0)) {
+    if (
+      !this.coopDowned &&
+      this.pHp > 0 &&
+      !(this.charId === 'gt5' && this.pGt5InvisibleTimer > 0) &&
+      !(this.charId === 'drillman' && this.pDrillBurrowTimer > 0)
+    ) {
       candidates.push({
         id: this.coopMyId,
         x: this.px,
@@ -4752,6 +4984,7 @@ export class ArenaEngine {
     for (const peer of this.coopPeers.values()) {
       if (!peer.alive || peer.hp <= 0) continue;
       if (peer.character === 'gt5' && peer.gt5Invisible) continue;
+      if (peer.character === 'drillman' && peer.drillBurrowed) continue;
       const hDef = CHARACTERS[peer.character] ?? CHARACTERS.videotaper;
       candidates.push({
         id: peer.id,
@@ -5039,6 +5272,9 @@ export class ArenaEngine {
       gt5LaserActive: peer.character === 'gt5' && peer.gt5LaserActive,
       gt5ShieldRushActive: peer.character === 'gt5' && peer.gt5ShieldRushActive,
       gt5SlamPhase: peer.character === 'gt5' ? peer.gt5SlamPhase : 0,
+      drillBurrowed: peer.character === 'drillman' && peer.drillBurrowed,
+      drillPunching: peer.character === 'drillman' && peer.attackKind === 'drill_punch' && peer.swing > 0,
+      drillCoreBeamActive: peer.character === 'drillman' && peer.attackKind === 'drill_core_beam' && peer.castAnim > 0,
     };
   }
 
@@ -5133,6 +5369,15 @@ export class ArenaEngine {
       gt5LaserActive: this.pvpOpponentCharId === 'gt5' && this.oppGt5LaserActive,
       gt5ShieldRushActive: this.pvpOpponentCharId === 'gt5' && this.oppGt5ShieldRushActive,
       gt5SlamPhase: this.pvpOpponentCharId === 'gt5' ? this.oppGt5SlamPhase : 0,
+      drillBurrowed: this.pvpOpponentCharId === 'drillman' && this.oppDrillBurrowed,
+      drillPunching:
+        this.pvpOpponentCharId === 'drillman' &&
+        this.oppAttackKind === 'drill_punch' &&
+        this.oppSwing > 0,
+      drillCoreBeamActive:
+        this.pvpOpponentCharId === 'drillman' &&
+        this.oppAttackKind === 'drill_core_beam' &&
+        this.oppCastAnim > 0,
       alphaOverride: this.pvpOpponentCharId === 'gt5' && this.oppGt5Invisible ? 0 : 1,
     };
   }
@@ -5309,6 +5554,11 @@ export class ArenaEngine {
         this.recallGt5Arms(true);
         return;
       }
+    }
+
+    if (this.charId === 'drillman' && this.pDrillBurrowTimer > 0 && (slot === 0 || slot === 1)) {
+      this.spawnFloatingText(this.px, this.py - 56, '⛏️ ПОД ЗЕМЛЁЙ!', '#fb923c');
+      return;
     }
 
     if (this.charId === 'injured_titan') {
@@ -7760,6 +8010,87 @@ export class ArenaEngine {
           this.startGt5MissMe(aimAngle);
         }
       }
+    } else if (this.charId === 'drillman') {
+      if (slot === 0) {
+        // Удар: 20/0.1s в течение 0.3s (3 удара по 20 = 60 урона)
+        this.pDrillPunchTimer = 0.3;
+        this.pDrillPunchTick = 0.1;
+        this.pDrillPunchTicksLeft = 2;
+        this.pDrillPunchAngle = aimAngle;
+        this.pAttackKind = 'drill_punch';
+        this.pSwing = 1;
+        this.sfx.punch();
+        this.spawnMeleeSlash(aimAngle, 134, '#f97316', 20, 85, false);
+      } else if (slot === 1) {
+        // Выстрел ядра: красный луч 20/0.1s в течение 1.0s
+        this.pDrillCoreBeamTimer = 1.0;
+        this.pAttackKind = 'drill_core_beam';
+        this.pCastAnim = 1;
+        this.sfx.laser(1.0);
+        this.spawnSustainedBeam({
+          fromPlayer: true,
+          emitterIndex: 0,
+          getOrigin: () => this.getPlayerCorePos(),
+          angle: aimAngle,
+          length: 1200,
+          width: 24,
+          color: '#ef4444',
+          followOwnerAim: true,
+          trackRate: 5.5,
+          duration: 1.0,
+          ticks: 10,
+          damagePerTick: 20,
+          knockbackPerTick: 18,
+          tag: 'drill_core_beam',
+        });
+        this.spawnFloatingText(this.px, this.py - 68, '🔴 ЛУЧ ЯДРА!', '#ef4444', true);
+      } else if (slot === 2) {
+        // Сверло: закапывается под землю на 5с (невидим для врагов + 20/с урона сверху)
+        this.pDrillBurrowTimer = 5.0;
+        this.pDrillBurrowTick = 0.25;
+        this.pAttackKind = 'drill_burrow';
+        this.pCastAnim = 0.9;
+        this.sfx.dash();
+        this.screenShake = Math.min(12, this.screenShake + 6);
+        this.spawnBurst(this.px, this.py, '#f97316', 20);
+        this.shockwaves.push({
+          x: this.px,
+          y: this.py,
+          radius: 18,
+          maxRadius: 135,
+          color: '#fb923c',
+          life: 0.35,
+          maxLife: 0.35,
+        });
+        this.spawnFloatingText(this.px, this.py - 68, '⛏️ ПОД ЗЕМЛЮ (5с)!', '#fb923c', true);
+      } else if (slot === 3) {
+        // Разлом: разлом через всю карту на 15с, 10/с урона врагам на нём
+        this.pAttackKind = 'drill_fissure';
+        this.pCastAnim = 0.95;
+        this.sfx.explosion(0.36);
+        this.screenShake = Math.min(16, this.screenShake + 10);
+        const seg = this.clipLineToArena(this.px, this.py, aimAngle);
+        this.drillFissures.push({
+          x1: seg.x1,
+          y1: seg.y1,
+          x2: seg.x2,
+          y2: seg.y2,
+          life: 15.0,
+          maxLife: 15.0,
+          tickTimer: 0.15,
+        });
+        this.spawnBurst(this.px, this.py, '#ea580c', 22);
+        this.shockwaves.push({
+          x: this.px,
+          y: this.py,
+          radius: 22,
+          maxRadius: 195,
+          color: '#ea580c',
+          life: 0.4,
+          maxLife: 0.4,
+        });
+        this.spawnFloatingText(this.px, this.py - 72, '🌋 РАЗЛОМ ЧЕРЕЗ ВСЮ КАРТУ!', '#fb923c', true);
+      }
     }
 
     this.emitHud();
@@ -8445,11 +8776,14 @@ export class ArenaEngine {
         this.charId === 'gt5' && this.pGt5SlamTimer > 0
           ? Math.max(0.01, Math.min(1, (1.6 - this.pGt5SlamTimer) / 1.6))
           : 0,
+      drillBurrowed: this.charId === 'drillman' && this.pDrillBurrowTimer > 0,
+      drillPunching: this.charId === 'drillman' && this.pDrillPunchTimer > 0,
+      drillCoreBeamActive: this.charId === 'drillman' && this.pDrillCoreBeamTimer > 0,
     };
   }
 
   private getLivingTargets(): EnemyTarget[] {
-    if (this.isInfiniteMode) {
+    if (this.isInfiniteMode || this.isSandboxInfiniteActive()) {
       return this.infiniteEnemies
         .filter((en) => en.hp > 0)
         .map((en) => {
@@ -9092,6 +9426,67 @@ export class ArenaEngine {
     return this.segmentCircleHitPoint(x1, y1, x2, y2, cx, cy, r) !== null;
   }
 
+  private clipLineToArena(
+    x0: number,
+    y0: number,
+    angle: number
+  ): { x1: number; y1: number; x2: number; y2: number } {
+    const pad = 28;
+    const minX = pad;
+    const maxX = ARENA_W - pad;
+    const minY = pad;
+    const maxY = ARENA_H - pad;
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    const ts: number[] = [];
+    if (Math.abs(dx) > 1e-6) {
+      for (const bx of [minX, maxX]) {
+        const t = (bx - x0) / dx;
+        const yy = y0 + t * dy;
+        if (yy >= minY - 0.5 && yy <= maxY + 0.5) ts.push(t);
+      }
+    }
+    if (Math.abs(dy) > 1e-6) {
+      for (const by of [minY, maxY]) {
+        const t = (by - y0) / dy;
+        const xx = x0 + t * dx;
+        if (xx >= minX - 0.5 && xx <= maxX + 0.5) ts.push(t);
+      }
+    }
+    if (ts.length < 2) {
+      return {
+        x1: Math.max(minX, Math.min(maxX, x0 - dx * 1200)),
+        y1: Math.max(minY, Math.min(maxY, y0 - dy * 1200)),
+        x2: Math.max(minX, Math.min(maxX, x0 + dx * 1200)),
+        y2: Math.max(minY, Math.min(maxY, y0 + dy * 1200)),
+      };
+    }
+    const tMin = Math.min(...ts);
+    const tMax = Math.max(...ts);
+    return {
+      x1: x0 + dx * tMin,
+      y1: y0 + dy * tMin,
+      x2: x0 + dx * tMax,
+      y2: y0 + dy * tMax,
+    };
+  }
+
+  private pointToSegmentDist(
+    px: number,
+    py: number,
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number
+  ): number {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
   private startBruteCutscene() {
     this.pBruteAssistUsed = true;
     this.cooldowns[4] = Infinity;
@@ -9376,6 +9771,9 @@ export class ArenaEngine {
     this.eInfectedPhase = 'cutscene';
     this.eInfectedCutsceneTimer = 0;
     this.eInfectedGt3Spawned = false;
+    if (!this.isSandboxMode && !this.isPvpMode) {
+      this.awardMasteryXp(this.charId, INFECTED_UTSM_KILL_MASTERY_XP, this.ex, this.ey - this.eRadius - 38);
+    }
     const dx = this.ex - this.px;
     const dy = this.ey - this.py;
     this.eInfectedFlyAngle = Math.hypot(dx, dy) > 12 ? Math.atan2(dy, dx) : -Math.PI / 4;
@@ -9443,7 +9841,13 @@ export class ArenaEngine {
     kby: number,
     color: string,
     isLaser = false,
-    options?: { bypassTimeStop?: boolean; bypassCharm?: boolean; isOrb?: boolean; isScreen?: boolean }
+    options?: {
+      bypassTimeStop?: boolean;
+      bypassCharm?: boolean;
+      isOrb?: boolean;
+      isScreen?: boolean;
+      isProj?: boolean;
+    }
   ) {
     if (!this.running) return;
     if (!this.isPvpMode && this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') return;
@@ -9559,6 +9963,9 @@ export class ArenaEngine {
 
     if (this.isPvpMode && targetKey === 'main') {
       if (this.eHp <= 0) return;
+      if (this.pvpOpponentCharId === 'drillman' && options?.isProj) {
+        amount *= 0.5;
+      }
       if (this.pvpOpponentCharId === 'executioner' && this.oppExecEnergyBlockActive && options?.isOrb) {
         this.sfx.shield();
         this.spawnBurst(this.ex, this.ey, '#ef4444', 10);
@@ -9973,6 +10380,7 @@ export class ArenaEngine {
         this.spawnBurst(this.ex, this.ey, '#fbbf24', 28);
         this.spawnFloatingText(this.ex, this.ey - 56, '💀 ЦЕЛЬ УНИЧТОЖЕНА', '#fbbf24', true);
         this.sandboxEnemyKind = 'none';
+        this.infiniteEnemies = [];
         this.eHp = 0;
         this.eMaxHp = 0;
         this.clearEnemyHazards();
@@ -10032,6 +10440,12 @@ export class ArenaEngine {
       if (!fromCameraOffline) {
         this.spawnBurst(this.ex, this.ey, '#fbbf24', 34);
       }
+      if (!this.isSandboxMode && !this.isPvpMode && !this.isInfiniteMode) {
+        const bossXp = BOSS_KILL_MASTERY_XP[this.enemyId] ?? 0;
+        if (bossXp > 0) {
+          this.awardMasteryXp(this.charId, bossXp, this.ex, this.ey - this.eRadius - 44);
+        }
+      }
     } else {
       this.sfx.defeat();
       this.spawnBurst(this.px, this.py, '#ef4444', 30);
@@ -10054,6 +10468,7 @@ export class ArenaEngine {
       damageDealt: Math.round(this.damageDealt),
       elapsedSeconds: this.elapsedSeconds,
       remainingHp: Math.round(this.pHp),
+      masteryEarned: this.battleMasteryEarned > 0 ? this.battleMasteryEarned : undefined,
     });
   }
 
@@ -10391,7 +10806,7 @@ export class ArenaEngine {
 
     if (this.pBruteCutsceneActive) {
       this.updateBruteCutscene(dt);
-    } else if (this.isInfiniteMode) {
+    } else if (this.isInfiniteMode || this.isSandboxInfiniteActive()) {
       if (this.isCoopMode && !this.isCoopHost) {
         const eLerp = 1 - Math.pow(0.00008, dt);
         for (const b of this.infiniteBuildings) {
@@ -10687,6 +11102,7 @@ export class ArenaEngine {
           gt5LaserActive: myOpts.gt5LaserActive,
           gt5ShieldRushActive: myOpts.gt5ShieldRushActive,
           gt5SlamPhase: myOpts.gt5SlamPhase,
+          drillBurrowed: myOpts.drillBurrowed,
         });
       }
 
@@ -10920,6 +11336,7 @@ export class ArenaEngine {
           gt5LaserActive: myOpts.gt5LaserActive,
           gt5ShieldRushActive: myOpts.gt5ShieldRushActive,
           gt5SlamPhase: myOpts.gt5SlamPhase,
+          drillBurrowed: myOpts.drillBurrowed,
         });
       }
     }
@@ -13123,6 +13540,136 @@ export class ArenaEngine {
       }
     }
 
+    if (this.drillFissures.length > 0) {
+      for (let i = this.drillFissures.length - 1; i >= 0; i--) {
+        const f = this.drillFissures[i];
+        f.life -= dt;
+        f.tickTimer -= dt;
+        if (Math.random() < 0.45) {
+          const t = Math.random();
+          const ex = f.x1 + (f.x2 - f.x1) * t + (Math.random() - 0.5) * 26;
+          const ey = f.y1 + (f.y2 - f.y1) * t + (Math.random() - 0.5) * 26;
+          this.addParticle({
+            x: ex,
+            y: ey,
+            vx: (Math.random() - 0.5) * 24,
+            vy: -28 - Math.random() * 32,
+            size: 3 + Math.random() * 2.5,
+            color: Math.random() > 0.4 ? '#fb923c' : '#fde047',
+            life: 0.25,
+            maxLife: 0.25,
+          });
+        }
+        if (f.tickTimer <= 0) {
+          f.tickTimer += 0.5;
+          for (const target of this.getLivingTargets()) {
+            const dist = this.pointToSegmentDist(target.x, target.y, f.x1, f.y1, f.x2, f.y2);
+            if (dist <= 46 + target.radius * 0.7) {
+              this.damageTarget(target.key, 5, 0, 0, '#fb923c');
+            }
+          }
+          if (this.isInfiniteMode) {
+            for (const b of this.infiniteBuildings) {
+              if (!b.alive) continue;
+              const dist = this.pointToSegmentDist(b.x, b.y, f.x1, f.y1, f.x2, f.y2);
+              if (dist <= 46 + Math.max(b.width, b.height) * 0.42) {
+                this.damageBuilding(b, 5, b.x, b.y);
+              }
+            }
+          }
+        }
+        if (f.life <= 0) {
+          this.drillFissures.splice(i, 1);
+        }
+      }
+    }
+
+    if (this.charId === 'drillman') {
+      if (this.pDrillCoreBeamTimer > 0) {
+        this.pDrillCoreBeamTimer = Math.max(0, this.pDrillCoreBeamTimer - dt);
+        this.pCastAnim = Math.max(this.pCastAnim, 0.75);
+        this.pAttackKind = 'drill_core_beam';
+      }
+      if (this.pDrillPunchTimer > 0) {
+        this.pDrillPunchTimer = Math.max(0, this.pDrillPunchTimer - dt);
+        this.pDrillPunchAngle = this.pAngle;
+        if (Math.random() < 0.7) {
+          const punchAng = this.pDrillPunchAngle + (Math.random() - 0.5) * 0.7;
+          this.addParticle({
+            x: this.px + Math.cos(punchAng) * (this.pRadius + 24),
+            y: this.py + Math.sin(punchAng) * (this.pRadius + 24),
+            vx: Math.cos(punchAng) * (180 + Math.random() * 140),
+            vy: Math.sin(punchAng) * (180 + Math.random() * 140),
+            size: 4 + Math.random() * 3,
+            color: Math.random() > 0.4 ? '#fb923c' : '#fde047',
+            life: 0.22,
+            maxLife: 0.22,
+          });
+        }
+        this.pDrillPunchTick -= dt;
+        while (this.pDrillPunchTick <= 0 && this.pDrillPunchTicksLeft > 0) {
+          this.pDrillPunchTick += 0.1;
+          this.pDrillPunchTicksLeft--;
+          this.pSwing = 1;
+          this.pAttackKind = 'drill_punch';
+          this.sfx.punch();
+          this.spawnMeleeSlash(this.pDrillPunchAngle, 134, '#f97316', 20, 85, false);
+        }
+      }
+      if (this.pDrillBurrowTimer > 0) {
+        this.pDrillBurrowTimer = Math.max(0, this.pDrillBurrowTimer - dt);
+        this.pCastAnim = Math.max(this.pCastAnim, 0.45);
+        this.pAttackKind = 'drill_burrow';
+        if (Math.random() < 0.75) {
+          const a = Math.random() * Math.PI * 2;
+          const r = 10 + Math.random() * (this.pRadius * 0.8);
+          this.addParticle({
+            x: this.px + Math.cos(a) * r,
+            y: this.py + Math.sin(a) * r,
+            vx: Math.cos(a) * 65,
+            vy: -35 - Math.random() * 45,
+            size: 4.5 + Math.random() * 3,
+            color: Math.random() > 0.45 ? '#92400e' : '#fb923c',
+            life: 0.26,
+            maxLife: 0.26,
+          });
+        }
+        this.pDrillBurrowTick -= dt;
+        if (this.pDrillBurrowTick <= 0) {
+          this.pDrillBurrowTick += 0.25;
+          const hitR = this.getPlayerHitRadius() + 26;
+          for (const target of this.getLivingTargets()) {
+            const dist = Math.hypot(target.x - this.px, target.y - this.py);
+            if (dist <= hitR + target.radius) {
+              const pushAng = Math.atan2(target.y - this.py, target.x - this.px);
+              this.damageTarget(
+                target.key,
+                5,
+                Math.cos(pushAng) * 45,
+                Math.sin(pushAng) * 45,
+                '#f97316'
+              );
+            }
+          }
+          this.damageBuildingsInRadius(this.px, this.py, hitR, 5);
+        }
+        if (this.pDrillBurrowTimer <= 0) {
+          this.sfx.dash();
+          this.spawnBurst(this.px, this.py, '#fb923c', 16);
+          this.shockwaves.push({
+            x: this.px,
+            y: this.py,
+            radius: 16,
+            maxRadius: 115,
+            color: '#fb923c',
+            life: 0.28,
+            maxLife: 0.28,
+          });
+          this.spawnFloatingText(this.px, this.py - 64, '⛏️ НА ПОВЕРХНОСТИ!', '#fb923c');
+        }
+      }
+    }
+
     if (this.isDoomPlayerLocked()) {
       mx = 0;
       my = 0;
@@ -13328,7 +13875,7 @@ export class ArenaEngine {
 
   private updateBoss(dt: number) {
     if (this.isPvpMode) return;
-    if (this.isSandboxMode && this.sandboxEnemyKind === 'none') return;
+    if (this.isSandboxMode && (this.sandboxEnemyKind === 'none' || this.sandboxEnemyKind === 'infinite_enemy')) return;
     if (this.isSandboxMode && (this.sandboxEnemyKind === 'dummy' || this.sandboxEnemyKind === 'hero_dummy')) {
       this.evx = 0;
       this.evy = 0;
@@ -13660,8 +14207,8 @@ export class ArenaEngine {
       !this.isCoopMode &&
       !this.activeBossSummonTarget &&
       !this.activeBossArmDroneTarget &&
-      this.charId === 'gt5' &&
-      this.pGt5InvisibleTimer > 0 &&
+      ((this.charId === 'gt5' && this.pGt5InvisibleTimer > 0) ||
+        (this.charId === 'drillman' && this.pDrillBurrowTimer > 0)) &&
       this.eCharmedTimer <= 0
     ) {
       this.eDetainerLaserTimer = 0;
@@ -15288,8 +15835,8 @@ export class ArenaEngine {
       !this.isCoopMode &&
       !this.activeBossSummonTarget &&
       !this.activeBossArmDroneTarget &&
-      this.charId === 'gt5' &&
-      this.pGt5InvisibleTimer > 0 &&
+      ((this.charId === 'gt5' && this.pGt5InvisibleTimer > 0) ||
+        (this.charId === 'drillman' && this.pDrillBurrowTimer > 0)) &&
       this.allyCharmedTimer <= 0
     ) {
       this.allyLaserTimer = 0;
@@ -16425,7 +16972,7 @@ export class ArenaEngine {
                 Math.sin(ang) * p.knockback,
                 p.color,
                 false,
-                { isOrb: p.kind === 'orb' || p.kind === 'bolt' }
+                { isOrb: p.kind === 'orb' || p.kind === 'bolt', isProj: true }
               );
               if (p.gt5StunSec && p.gt5StunSec > 0) {
                 if (target.key === 'ally') {
@@ -16689,14 +17236,20 @@ export class ArenaEngine {
         }
         if (Math.hypot(p.x - this.px, p.y - this.py) <= p.radius + this.getPlayerHitRadius()) {
           const ang = Math.atan2(p.vy, p.vx);
+          const isDrillHalfProj =
+            this.charId === 'drillman' && !(this.isCoopMode && this.coopDowned) && p.damage > 0;
+          const effectiveProjDmg = isDrillHalfProj ? p.damage * 0.5 : p.damage;
           // Pass slightly back-projected source position so front shield detects incoming vector cleanly
           this.damagePlayer(
-            p.damage,
+            effectiveProjDmg,
             Math.cos(ang) * p.knockback,
             Math.sin(ang) * p.knockback,
             p.x - p.vx * 0.08,
             p.y - p.vy * 0.08
           );
+          if (isDrillHalfProj) {
+            this.spawnFloatingText(this.px, this.py - this.pRadius - 20, '🛡️ -50% (СНАРЯД)', '#fb923c');
+          }
           if (p.kind === 'orb') {
             this.sfx.explosion(0.26);
           }
@@ -17219,7 +17772,41 @@ export class ArenaEngine {
 
     this.drawArenaFloor(ctx);
 
-    if (this.isInfiniteMode) {
+    // Semi-Titan Drill Man ground fissures across the entire arena
+    for (const f of this.drillFissures) {
+      const alpha = Math.min(1, f.life / 1.2);
+      const pulse = 0.65 + 0.35 * Math.sin(this.time * 9 + f.x1 * 0.02);
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.strokeStyle = 'rgba(28, 14, 8, 0.92)';
+      ctx.lineWidth = 52;
+      ctx.beginPath();
+      ctx.moveTo(f.x1, f.y1);
+      ctx.lineTo(f.x2, f.y2);
+      ctx.stroke();
+
+      ctx.globalAlpha = alpha * (0.45 + 0.25 * pulse);
+      ctx.strokeStyle = '#ea580c';
+      ctx.lineWidth = 30;
+      ctx.beginPath();
+      ctx.moveTo(f.x1, f.y1);
+      ctx.lineTo(f.x2, f.y2);
+      ctx.stroke();
+
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 6;
+      ctx.setLineDash([28, 12, 10, 14]);
+      ctx.beginPath();
+      ctx.moveTo(f.x1, f.y1);
+      ctx.lineTo(f.x2, f.y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    if (this.isInfiniteMode || this.isSandboxInfiniteActive()) {
       // Polished 2.5D Buildings & Trees
       for (const b of this.infiniteBuildings) {
         if (!b.alive) continue;
@@ -17622,7 +18209,10 @@ export class ArenaEngine {
     for (const img of this.afterimages) {
       const alpha = Math.max(0, img.life / img.maxLife) * 0.36;
       if (img.kind === 'hero') {
-        if (!(this.charId === 'gt5' && this.pGt5InvisibleTimer > 0)) {
+        if (
+          !(this.charId === 'gt5' && this.pGt5InvisibleTimer > 0) &&
+          !(this.charId === 'drillman' && this.pDrillBurrowTimer > 0)
+        ) {
           drawHeroSprite(ctx, this.charId, img.x, img.y, this.pRadius, {
             angle: img.angle,
             time: this.time,
@@ -17693,7 +18283,10 @@ export class ArenaEngine {
             : this.eRadius * this.oppScaleMultiplier,
           oppHeroOpts
         );
-        if (!(this.pvpOpponentCharId === 'gt5' && this.oppGt5Invisible)) {
+        if (
+          !(this.pvpOpponentCharId === 'gt5' && this.oppGt5Invisible) &&
+          !(this.pvpOpponentCharId === 'drillman' && this.oppDrillBurrowed)
+        ) {
           // Overhead PvP Nameplate & HP bar
           const bw = 128;
           const bh = 8;
@@ -17768,6 +18361,7 @@ export class ArenaEngine {
       }
     } else if (
       !this.isInfiniteMode &&
+      !this.isSandboxInfiniteActive() &&
       (this.eHp > 0 ||
         (this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') ||
         (this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene'))
@@ -19783,6 +20377,7 @@ export class ArenaEngine {
           : this.cooldowns;
 
     const isSandboxBoss = this.isSandboxMode && this.sandboxEnemyKind === 'boss';
+    const isSandboxInf = this.isSandboxInfiniteActive();
     const isPhase2 =
       !this.isPvpMode &&
       !this.isInfiniteMode &&
@@ -19798,44 +20393,51 @@ export class ArenaEngine {
         (this.eInfectedPhase === 'cutscene' && this.eInfectedCutsceneTimer >= 2.25));
     const oppHero = CHARACTERS[this.pvpOpponentCharId];
     const dummyHero = CHARACTERS[this.sandboxDummyCharId];
-    const infTotalHp = this.isInfiniteMode
+    const aliveInfEnemies = this.isInfiniteMode || isSandboxInf
+      ? this.infiniteEnemies.filter((e) => e.hp > 0)
+      : [];
+    const infTotalHp = this.isInfiniteMode || isSandboxInf
       ? Math.ceil(this.infiniteEnemies.reduce((sum, e) => sum + Math.max(0, e.hp), 0))
       : 0;
-    const infTotalMaxHp = this.isInfiniteMode
+    const infTotalMaxHp = this.isInfiniteMode || isSandboxInf
       ? Math.max(1, Math.ceil(this.infiniteEnemies.reduce((sum, e) => sum + Math.max(1, e.maxHp), 0)))
       : 1;
-    const infAliveCount = this.isInfiniteMode ? this.infiniteEnemies.filter((e) => e.hp > 0).length : 0;
+    const infAliveCount = aliveInfEnemies.length;
 
     const bossName = this.isInfiniteMode
       ? `ВОЛНА ${this.infiniteWave}${this.infiniteWave >= 31 ? ' · ENDLESS' : ''} (${infAliveCount})`
-      : this.isPvpMode
-        ? `${this.pvpOpponentName} (${oppHero.name})`
-        : this.isSandboxMode && this.sandboxEnemyKind === 'none'
-          ? 'SANDBOX · ПУСТО'
-          : this.isSandboxMode && this.sandboxEnemyKind === 'dummy'
-            ? 'Dummy'
-            : this.isSandboxMode && this.sandboxEnemyKind === 'hero_dummy'
-              ? `Dummy: ${dummyHero.name}`
-              : isPhase2
-                ? 'Deteiner + Сломанный UFO'
-                : isInfectedPhase2
-                  ? 'G-T 3.0'
-                  : boss.name;
-    const bossHp = this.isInfiniteMode
+      : isSandboxInf
+        ? infAliveCount === 1
+          ? `${aliveInfEnemies[0].name} (${aliveInfEnemies[0].maxHp})`
+          : `SANDBOX (∞) · ВРАГОВ: ${infAliveCount}`
+        : this.isPvpMode
+          ? `${this.pvpOpponentName} (${oppHero.name})`
+          : this.isSandboxMode && this.sandboxEnemyKind === 'none'
+            ? 'SANDBOX · ПУСТО'
+            : this.isSandboxMode && this.sandboxEnemyKind === 'dummy'
+              ? 'Dummy'
+              : this.isSandboxMode && this.sandboxEnemyKind === 'hero_dummy'
+                ? `Dummy: ${dummyHero.name}`
+                : isPhase2
+                  ? 'Deteiner + Сломанный UFO'
+                  : isInfectedPhase2
+                    ? 'G-T 3.0'
+                    : boss.name;
+    const bossHp = this.isInfiniteMode || isSandboxInf
       ? infTotalHp
       : this.isSandboxMode && this.sandboxEnemyKind === 'none'
         ? 0
         : isPhase2
           ? Math.ceil(this.eHp + this.allyHp)
           : Math.ceil(this.eHp);
-    const bossMaxHp = this.isInfiniteMode
+    const bossMaxHp = this.isInfiniteMode || isSandboxInf
       ? infTotalMaxHp
       : this.isSandboxMode && this.sandboxEnemyKind === 'none'
         ? 1
         : isPhase2
           ? Math.round(150 * this.coopBossHpMult) + this.allyMaxHp
           : Math.max(1, this.eMaxHp);
-    const bossColor = this.isInfiniteMode
+    const bossColor = this.isInfiniteMode || isSandboxInf
       ? '#f59e0b'
       : this.isPvpMode
         ? oppHero.accentHex
@@ -19914,10 +20516,17 @@ export class ArenaEngine {
           : 0,
       gt5DetachedRemaining: this.charId === 'gt5' ? this.pGt5ArmTimer : 0,
       gt5CutsceneActive: this.charId === 'gt5' && this.pGt5MissMeTimer > 0,
+      drillBurrowRemaining: this.charId === 'drillman' ? this.pDrillBurrowTimer : 0,
+      drillFissureCount: this.charId === 'drillman' ? this.drillFissures.length : 0,
       enemyAcidStacks: this.acidDotStacks.get('main')?.length ?? 0,
       isSandbox: this.isSandboxMode,
       sandboxTimeStopped: this.isSandboxMode && this.sandboxTimeStopped,
-      sandboxHasEnemy: this.isSandboxMode && this.sandboxEnemyKind !== 'none' && (this.eHp > 0 || (this.allyActive && this.allyHp > 0)),
+      sandboxHasEnemy:
+        this.isSandboxMode &&
+        this.sandboxEnemyKind !== 'none' &&
+        (this.sandboxEnemyKind === 'infinite_enemy'
+          ? this.infiniteEnemies.some((e) => e.hp > 0)
+          : this.eHp > 0 || (this.allyActive && this.allyHp > 0)),
       cutsceneActive:
         (!this.isPvpMode && (!this.isSandboxMode || isSandboxBoss) && this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') ||
         (!this.isPvpMode && (!this.isSandboxMode || isSandboxBoss) && this.enemyId === 'infected_speakerman' && this.eInfectedPhase === 'cutscene') ||

@@ -138,6 +138,10 @@
           "type": "integer",
           "description": "Cumulative active playtime in seconds (3600 unlocks Titan Clock Man)."
         },
+        "charMastery": {
+          "type": "object",
+          "description": "Per-character cumulative mastery XP map keyed by CharacterId (0 to 100,000,000)."
+        },
         "claimedGrantIds": {
           "type": "array",
           "description": "Bounded list (max 100) of deduplicated grant/recovery IDs already claimed by this player."
@@ -190,6 +194,7 @@
         "gbSkullByMafia",
         "gBossQuestUnlocked",
         "playtimeSeconds",
+        "charMastery",
         "claimedGrantIds",
         "schemaVersion",
         "createdAt",

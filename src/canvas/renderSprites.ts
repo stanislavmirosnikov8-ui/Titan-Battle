@@ -1354,7 +1354,7 @@ function getHeroMetrics(charId: CharacterId, loaded: LoadedSprite, radius: numbe
     charId === 'titan'
       ? neckY + 4
       : charId === 'drillman'
-        ? Math.round(sh * 0.30)
+        ? Math.round(sh * 0.225)
       : charId === 'injured_titan'
         ? Math.round(sh * 0.305)
         : charId === 'pcman'
@@ -1374,7 +1374,7 @@ function getHeroMetrics(charId: CharacterId, loaded: LoadedSprite, radius: numbe
     charId === 'titan'
       ? Math.min(sh, neckY + Math.round(sh * 0.50))
       : charId === 'drillman'
-        ? Math.round(sh * 0.82)
+        ? Math.round(sh * 0.815)
       : charId === 'injured_titan'
         ? Math.round(sh * 0.82)
         : charId === 'pcman' || charId === 'executioner'
@@ -1414,7 +1414,7 @@ function getHeroMetrics(charId: CharacterId, loaded: LoadedSprite, radius: numbe
     charId === 'titan'
       ? oy + waistY * scale + sitDrop + (-(waistY - neckY + 3) * scale + 2 + (titanCoreSrcY - neckY) * scale) * breatheScale
       : charId === 'drillman'
-        ? oy + sh * 0.40 * scale + sitDrop
+        ? oy + sh * 0.36 * scale + sitDrop
       : charId === 'injured_titan'
         ? oy + sh * 0.367 * scale + sitDrop
         : charId === 'tvman' || charId === 'injured_tvman'
@@ -3084,7 +3084,10 @@ function drawArticulatedHero(
 
   // 2. Front Leg
   const legRSrcX = Math.max(0, midX - 1);
-  const legRSrcEnd = Math.min(sw, torsoRightX + 1);
+  const legRSrcEnd =
+    charId === 'drillman'
+      ? Math.min(sw, torsoRightX + 2)
+      : Math.min(sw, torsoRightX + 1);
   const legRSrcW = Math.max(2, legRSrcEnd - legRSrcX);
   const legRPivotX = (midX + torsoRightX) * 0.5;
   const frontLegAngle =
@@ -3268,26 +3271,6 @@ function drawArticulatedHero(
         drawStarFlare(ctx, tipX, tipY, radius * 0.44, '#f3e8ff', alphaOverride * 0.9);
       }
     }
-    if (charId === 'drillman' && (drillPunching || attackKind === 'drill_punch')) {
-      const drillTipX = (backArmSrcX - torsoLeftX) * scale + (backArmSrcW * 0.5) * scale;
-      const drillTipY = armDestY + backArmH * scale;
-      ctx.save();
-      ctx.strokeStyle = '#fdba74';
-      ctx.lineWidth = 2.2;
-      ctx.globalAlpha = alphaOverride * 0.9;
-      const spin = time * 45;
-      for (let r = 0; r < 3; r++) {
-        const rw = (7 + r * 5) * scale;
-        const rh = (3 + r * 1.8) * scale;
-        const ry = drillTipY - r * 5 * scale;
-        ctx.beginPath();
-        ctx.ellipse(drillTipX + Math.sin(spin + r * 1.5) * 2, ry, rw, rh, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      drawStarFlare(ctx, drillTipX, drillTipY, radius * 0.42, '#ffedd5', alphaOverride * 0.95);
-      drawFastGlow(ctx, drillTipX, drillTipY, radius * 0.55, '#f97316', alphaOverride * 0.85);
-      ctx.restore();
-    }
     ctx.restore();
   };
 
@@ -3305,7 +3288,7 @@ function drawArticulatedHero(
     const backArmSrcW =
       charId === 'pcman'
         ? torsoLeftX - 3
-        : charId === 'titan' || charId === 'injured_titan' || charId === 'injured_speakerman'
+        : charId === 'titan' || charId === 'injured_titan' || charId === 'injured_speakerman' || charId === 'drillman'
           ? torsoLeftX
           : charId === 'speakerman'
             ? Math.max(2, torsoLeftX - backArmSrcX)
@@ -3335,6 +3318,26 @@ function drawArticulatedHero(
       backArmSrcW * scale,
       backArmH * scale
     );
+    if (charId === 'drillman' && (drillPunching || attackKind === 'drill_punch')) {
+      const drillTipX = (sw * 0.11 - torsoLeftX) * scale;
+      const drillTipY = armDestY + backArmH * scale;
+      ctx.save();
+      ctx.strokeStyle = '#fdba74';
+      ctx.lineWidth = 2.2;
+      ctx.globalAlpha = alphaOverride * 0.9;
+      const spin = time * 45;
+      for (let r = 0; r < 3; r++) {
+        const rw = (7 + r * 5) * scale;
+        const rh = (3 + r * 1.8) * scale;
+        const ry = drillTipY - r * 5 * scale;
+        ctx.beginPath();
+        ctx.ellipse(drillTipX + Math.sin(spin + r * 1.5) * 2, ry, rw, rh, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      drawStarFlare(ctx, drillTipX, drillTipY, radius * 0.42, '#ffedd5', alphaOverride * 0.95);
+      drawFastGlow(ctx, drillTipX, drillTipY, radius * 0.55, '#f97316', alphaOverride * 0.85);
+      ctx.restore();
+    }
     if (charId !== 'titan' && charId !== 'pcman' && charId !== 'speakerman' && charId !== 'injured_speakerman' && charId !== 'injured_tvman' && charId !== 'clockman' && attackKind === 'lasers' && castAnim > 0.15) {
       drawStarFlare(ctx, backBlasterLocalX, blasterLocalY, radius * 0.48 * Math.max(0.65, castAnim), accent, alphaOverride);
     }
@@ -3456,7 +3459,7 @@ function drawArticulatedHero(
 
   // 4. Torso
   const torsoW =
-    charId === 'titan' || charId === 'injured_titan' || charId === 'injured_speakerman'
+    charId === 'titan' || charId === 'injured_titan' || charId === 'injured_speakerman' || charId === 'drillman'
       ? torsoRightX - torsoLeftX + 1
       : torsoRightX - torsoLeftX;
   const torsoH = waistY - neckY + 3;
@@ -3605,6 +3608,8 @@ function drawArticulatedHero(
   const headSrcX =
     charId === 'titan'
       ? Math.max(0, torsoLeftX - 3)
+      : charId === 'drillman'
+        ? Math.max(0, torsoLeftX - 1)
       : charId === 'tvman'
         ? Math.max(0, torsoLeftX - 3)
         : charId === 'injured_tvman'
@@ -3621,6 +3626,8 @@ function drawArticulatedHero(
   const headSrcEnd =
     charId === 'titan'
       ? Math.min(sw, torsoRightX + 5)
+      : charId === 'drillman'
+        ? Math.min(sw, torsoRightX + 1)
       : charId === 'tvman'
         ? Math.min(sw, torsoRightX + 3)
         : charId === 'injured_tvman'
@@ -3867,7 +3874,8 @@ function drawArticulatedHero(
           charId === 'injured_titan' ||
           charId === 'speakerman' ||
           charId === 'injured_speakerman' ||
-          charId === 'clockman'
+          charId === 'clockman' ||
+          charId === 'drillman'
         ? torsoRightX + 1
         : charId === 'tvman' || charId === 'injured_tvman'
           ? torsoRightX
@@ -3895,7 +3903,8 @@ function drawArticulatedHero(
           charId === 'injured_titan' ||
           charId === 'speakerman' ||
           charId === 'injured_speakerman' ||
-          charId === 'clockman'
+          charId === 'clockman' ||
+          charId === 'drillman'
         ? 1 * scale
         : charId === 'tvman' || charId === 'injured_tvman'
           ? 0
@@ -3991,7 +4000,7 @@ function drawArticulatedHero(
 
   // Drill Man spinning drill tip streaks and friction sparks at front drill fist
   if (charId === 'drillman' && (drillPunching || attackKind === 'drill_punch')) {
-    const drillTipX = frontArmDestX + (frontArmSrcW * 0.5) * scale;
+    const drillTipX = (sw * 0.88 - torsoRightX) * scale;
     const drillTipY = armDestYShared + frontArmH * scale;
     ctx.save();
     ctx.strokeStyle = '#fdba74';

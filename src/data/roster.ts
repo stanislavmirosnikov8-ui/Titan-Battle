@@ -1317,8 +1317,8 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
   },
   drillman: {
     id: 'drillman',
-    name: 'Titan Drill Man',
-    maxHp: 450,
+    name: 'Semi-Titan Drill Man',
+    maxHp: 365,
     maxShield: 0,
     speed: 300,
     radius: 48,
@@ -1330,7 +1330,7 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     coinPrice: 100,
     summaryLines: [
       { icon: '🌪️', text: 'Удар бурами (20/0.1с × 0.3с) и Красный луч ядра (20/0.1с × 1.0с)' },
-      { icon: '⛏️', text: 'Сверло под землю (5с невидимости + 20/с сверху), Разлом на всю карту (15с, 10/с) · Хил 50% от снарядов' },
+      { icon: '⛏️', text: 'Сверло под землю (5с невидимости + 20/с сверху), Разлом на всю карту (15с, 10/с) · В 2 раза меньше урона от снарядов (-50%)' },
     ],
     skills: [
       {

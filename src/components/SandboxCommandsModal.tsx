@@ -1,7 +1,7 @@
 import React from 'react';
 import { CHARACTERS, ENEMY_LIST } from '../data/roster';
 import { CharacterId } from '../types/game';
-import { SANDBOX_COMMAND_DOCS } from '../utils/sandboxCommands';
+import { INFINITE_SANDBOX_ENEMIES, SANDBOX_COMMAND_DOCS } from '../utils/sandboxCommands';
 
 interface SandboxCommandsModalProps {
   isOpen: boolean;
@@ -117,6 +117,15 @@ export const SandboxCommandsModal: React.FC<SandboxCommandsModalProps> = ({
                   <div key={enemy.id} className="flex items-center justify-between gap-2">
                     <span className="text-slate-200 truncate">{enemy.name}</span>
                     <span className="font-mono text-[10px] text-rose-300 shrink-0">{enemy.id}</span>
+                  </div>
+                ))}
+                <div className="font-display text-[10px] text-amber-300 uppercase pt-1.5 mt-1 border-t border-slate-800">
+                  Из бесконечного режима
+                </div>
+                {INFINITE_SANDBOX_ENEMIES.map((inf) => (
+                  <div key={inf.cmdId} className="flex items-center justify-between gap-2">
+                    <span className="text-slate-200 truncate">{inf.label}</span>
+                    <span className="font-mono text-[10px] text-amber-300 shrink-0">{inf.cmdId}</span>
                   </div>
                 ))}
               </div>

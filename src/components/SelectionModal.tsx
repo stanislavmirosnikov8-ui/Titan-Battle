@@ -11,6 +11,12 @@ import {
 } from '../data/roster';
 import { BattleResult, CharacterId, EnemyId, GamePhase } from '../types/game';
 import {
+  CharMasteryMap,
+  getCharacterMasteryXp,
+  getMasteryLevelInfo,
+  HERO_MASTERY_REWARDS,
+} from '../data/mastery';
+import {
   getKeyHintForSlot,
   loadKeybinds,
   resetKeybinds,
@@ -47,55 +53,9 @@ import {
   isGt5EligibleForPurchase,
   G_BOSS_SKIP_COST,
 } from '../utils/userProfile';
-
-interface PreviewCanvasProps {
-  kind: 'char' | 'enemy';
-  id: CharacterId | EnemyId;
-  active?: boolean;
-  oldGt4Model?: boolean;
-}
-
-export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({ kind, id, active = false, oldGt4Model = false }) => {
-  const ref = useRef<HTMLCanvasElement | null>(null);
-
-  useEffect(() => {
-    let raf = 0;
-    const start = performance.now();
-    let lastDraw = 0;
-
-    const tick = (now: number) => {
-      if (ref.current && now - lastDraw >= 32) {
-        lastDraw = now;
-        const t = (now - start) / 1000;
-        drawPreviewSprite(ref.current, kind, id, t, oldGt4Model);
-      }
-      raf = requestAnimationFrame(tick);
-    };
-
-    raf = requestAnimationFrame(tick);
-    const unsub = subscribeSpritesLoaded(() => {
-      if (ref.current) {
-        drawPreviewSprite(ref.current, kind, id, 0, oldGt4Model);
-      }
-    });
-
-    return () => {
-      cancelAnimationFrame(raf);
-      unsub();
-    };
-  }, [kind, id, oldGt4Model]);
-
-  return (
-    <canvas
-      ref={ref}
-      width={76}
-      height={76}
-      className={`w-14 h-14 sm:w-16 sm:h-16 bg-slate-950 border-2 shrink-0 clip-chamfer-sm transition-transform duration-150 ${
-        active ? 'border-white ring-2 ring-white/30 scale-105' : 'border-slate-800'
-      }`}
-    />
-  );
-};
+import { MasteryModal } from './MasteryModal';
+import { PreviewCanvas } from './PreviewCanvas';
+export { PreviewCanvas };
 
 interface LobbyDioramaCanvasProps {
   articulatedKnees?: boolean;
@@ -181,6 +141,7 @@ interface SelectionModalProps {
   maxFps?: number;
   playtimeSeconds?: number;
   unlockedChars: Record<string, boolean>;
+  charMastery?: CharMasteryMap;
   onSelectChar?: (charId: CharacterId) => void;
   onSelectCharAndPlay: (charId: CharacterId) => void;
   onStartInfiniteMode: (charId: CharacterId) => void;
@@ -213,6 +174,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
   maxFps = 0,
   playtimeSeconds = 0,
   unlockedChars,
+  charMastery,
   onSelectChar,
   onSelectCharAndPlay,
   onStartInfiniteMode,
@@ -238,6 +200,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
   const [rebindingSlot, setRebindingSlot] = useState<number | null>(null);
   const [stanceTab, setStanceTab] = useState<'normal' | 'battle'>('normal');
   const [showDioramaMobile, setShowDioramaMobile] = useState(false);
+  const [isMasteryModalOpen, setIsMasteryModalOpen] = useState(false);
 
   useEffect(() => {
     return subscribeKeybinds((updated) => {
@@ -1499,8 +1462,77 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
           })()}
 
           {/* STICKY BOTTOM COMMAND STRIP */}
-          <div className="sticky bottom-0 z-30 mt-3 pt-2.5 pb-1 bg-slate-900/95 backdrop-blur-md border-t border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
-            <div className="flex items-center gap-2 text-xs sm:text-sm font-bold min-w-0">
+          <div className="sticky bottom-0 z-30 mt-3 pt-2.5 pb-1 bg-slate-900/95 backdrop-blur-md border-t border-slate-700 flex flex-col gap-2 shrink-0">
+            {(() => {
+              const charXp = getCharacterMasteryXp(selectedChar, charMastery);
+              const masteryInfo = getMasteryLevelInfo(charXp);
+              const rewards = HERO_MASTERY_REWARDS[selectedChar];
+              return (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setIsMasteryModalOpen(true)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      setIsMasteryModalOpen(true);
+                    }
+                  }}
+                  className="px-3 py-2 bg-slate-950 border border-slate-800 hover:border-amber-400/90 hover:bg-slate-900/80 active:scale-[0.99] transition-all cursor-pointer group clip-chamfer-sm select-none"
+                  title="Нажмите, чтобы открыть все мастери и награды на весь экран"
+                >
+                  <div className="flex items-center justify-between text-xs font-display font-bold mb-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-amber-400">МАСТЕРИ · УР. {masteryInfo.level}</span>
+                      <span className="text-[10px] text-amber-300 bg-amber-950/70 border border-amber-500/40 px-1.5 py-0.2 clip-chamfer-sm font-mono group-hover:bg-amber-500 group-hover:text-slate-950 font-bold transition-colors">
+                        🔍 НА ВЕСЬ ЭКРАН
+                      </span>
+                    </div>
+                    <span className="font-mono-num text-slate-300 shrink-0">
+                      {masteryInfo.xpInLevel} / {masteryInfo.xpPerLevel} XP (Всего: {masteryInfo.xp})
+                    </span>
+                  </div>
+                  <div className="h-2 w-full bg-slate-900 border border-slate-800 overflow-hidden mb-2">
+                    <div
+                      className="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all duration-300"
+                      style={{ width: `${Math.round(masteryInfo.progress * 100)}%` }}
+                    />
+                  </div>
+                  {rewards ? (
+                    <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono-num">
+                      {rewards.map((rew) => {
+                        const unlocked = masteryInfo.xp >= rew.threshold;
+                        return (
+                          <div
+                            key={rew.threshold}
+                            className={`p-1.5 border clip-chamfer-sm flex flex-col items-center text-center transition-colors ${
+                              unlocked
+                                ? 'bg-amber-950/40 border-amber-500/70 text-amber-200 group-hover:border-amber-400'
+                                : 'bg-slate-900/60 border-slate-800 text-slate-500'
+                            }`}
+                          >
+                            <span className="font-bold">{rew.threshold} XP</span>
+                            <span className="truncate max-w-full" title={rew.label}>
+                              {unlocked ? '✓ ' : '🔒 '}{rew.label}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="text-[10px] text-slate-400 font-mono text-center py-0.5">
+                      Награды появятся позже (нажмите для деталей)
+                    </div>
+                  )}
+                  <div className="text-[10px] text-amber-300/80 group-hover:text-amber-300 font-mono text-center pt-1.5 flex items-center justify-center gap-1 border-t border-slate-900/80 mt-1.5">
+                    <span>Каждые 150 XP переход на следующий уровень · Награды дают за 25, 50, 100 XP (нажмите)</span>
+                    <span className="text-amber-400 font-bold">↗</span>
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-bold min-w-0">
               <span className="font-display truncate max-w-[130px] sm:max-w-[180px]" style={{ color: currentHero.accentHex }}>
                 {currentHero.name}
               </span>
@@ -1539,7 +1571,20 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
             </div>
           </div>
         </div>
+        </div>
       </div>
+
+      {/* FULL-SCREEN MASTERY MODAL */}
+      <MasteryModal
+        isOpen={isMasteryModalOpen}
+        selectedChar={selectedChar}
+        charMastery={charMastery}
+        unlockedChars={unlockedChars}
+        onSelectChar={(charId) => {
+          onSelectChar?.(charId);
+        }}
+        onClose={() => setIsMasteryModalOpen(false)}
+      />
     </div>
   );
 };

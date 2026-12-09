@@ -1,9 +1,11 @@
+import { InfiniteEnemyRenderType } from '../canvas/renderSprites';
 import { CHARACTERS, ENEMIES } from '../data/roster';
 import { CharacterId, EnemyId } from '../types/game';
 
 export type ParsedSandboxCommand =
   | { kind: 'game'; charId: CharacterId }
   | { kind: 'spawn_enemy'; enemyId: EnemyId }
+  | { kind: 'spawn_infinite_enemy'; enemyType: InfiniteEnemyRenderType }
   | { kind: 'spawn_dummy' }
   | { kind: 'spawn_hero_dummy'; charId: CharacterId }
   | { kind: 'time'; stopped: boolean }
@@ -186,10 +188,15 @@ const CHARACTER_ALIASES: Record<string, CharacterId> = {
   'дж 5 0': 'gt5',
 
   drillman: 'drillman',
+  'semi titan drill man': 'drillman',
+  'semi titan drillman': 'drillman',
   'titan drill man': 'drillman',
   'titan drillman': 'drillman',
   'drill man': 'drillman',
   drill: 'drillman',
+  'семи титан дрилл мен': 'drillman',
+  'полутитан дрилл мен': 'drillman',
+  'полутитан дриллмен': 'drillman',
   'титан дрилл мен': 'drillman',
   'титан дриллмен': 'drillman',
   'титан дрилл': 'drillman',
@@ -267,12 +274,131 @@ const ENEMY_ALIASES: Record<string, EnemyId> = {
   'injected titan speakerman': 'infected_speakerman',
   'injected speakerman': 'infected_speakerman',
   infected: 'infected_speakerman',
-  gt3: 'infected_speakerman',
-  'g-t 3.0': 'infected_speakerman',
-  'gt 3.0': 'infected_speakerman',
   'зараженный спикермен': 'infected_speakerman',
   'заражённый спикермен': 'infected_speakerman',
   'инфектед': 'infected_speakerman',
+};
+
+export interface InfiniteSandboxEnemyEntry {
+  cmdId: string;
+  enemyType: InfiniteEnemyRenderType;
+  label: string;
+}
+
+export const INFINITE_SANDBOX_ENEMIES: InfiniteSandboxEnemyEntry[] = [
+  { cmdId: 'skibidi_human', enemyType: 'skibidi_human', label: 'Skibidi Human (50 HP)' },
+  { cmdId: 'giant_skibidi', enemyType: 'giant_skibidi', label: 'Giant Skibidi Human (400 HP)' },
+  { cmdId: 'large_rocket', enemyType: 'large_rocket', label: 'Large Rocket Skibidi (375 HP)' },
+  { cmdId: 'triple_skibidi', enemyType: 'triple_skibidi', label: 'Triple Skibidi Human (900 HP)' },
+  { cmdId: 'g_t_1', enemyType: 'g_t_1', label: 'G-T 1.0 (750 HP)' },
+  { cmdId: 'g_t_3', enemyType: 'g_t_3', label: 'G-T 3.0 (1000 HP)' },
+  { cmdId: 'inf_infected', enemyType: 'infected_speakerman', label: 'Infected Speaker (Inf, 1350 HP)' },
+  { cmdId: 'inf_skull', enemyType: 'skull', label: 'Skibidi Scull (Inf, 675 HP)' },
+  { cmdId: 'inf_gt4', enemyType: 'gman4', label: 'G-T 4.0 (Inf, 1475 HP)' },
+  { cmdId: 'inf_scientist', enemyType: 'scientist', label: 'Skibidi Scientis (Inf, 1750 HP)' },
+  { cmdId: 'inf_juggernaut', enemyType: 'astrojuggernaut', label: 'Astro Juggernaut (Inf, 2700 HP)' },
+];
+
+export const INFINITE_ENEMY_LABELS: Record<InfiniteEnemyRenderType, string> = {
+  skibidi_human: 'Skibidi Human',
+  giant_skibidi: 'Giant Skibidi Human',
+  large_rocket: 'Large Rocket Skibidi',
+  triple_skibidi: 'Triple Skibidi Human',
+  g_t_1: 'G-T 1.0',
+  g_t_3: 'G-T 3.0',
+  infected_speakerman: 'Infected Titan Speaker Man (Infinite)',
+  skull: 'Skibidi Scull (Infinite)',
+  gman4: 'G-T 4.0 (Infinite)',
+  scientist: 'Skibidi Scientis (Infinite)',
+  astrojuggernaut: 'Astro Juggernaut (Infinite)',
+};
+
+const INFINITE_ENEMY_ALIASES: Record<string, InfiniteEnemyRenderType> = {
+  'skibidi human': 'skibidi_human',
+  skibidihuman: 'skibidi_human',
+  human: 'skibidi_human',
+  skibidi: 'skibidi_human',
+  'скибиди хуман': 'skibidi_human',
+  'обычный скибиди': 'skibidi_human',
+  'хуман': 'skibidi_human',
+
+  'giant skibidi': 'giant_skibidi',
+  'giant skibidi human': 'giant_skibidi',
+  giantskibidi: 'giant_skibidi',
+  giant: 'giant_skibidi',
+  'гигант скибиди': 'giant_skibidi',
+  'гигантский скибиди': 'giant_skibidi',
+  'гигант': 'giant_skibidi',
+
+  'large rocket': 'large_rocket',
+  'large rocket skibidi': 'large_rocket',
+  'rocket skibidi': 'large_rocket',
+  largerocket: 'large_rocket',
+  rocket: 'large_rocket',
+  'ракетчик': 'large_rocket',
+  'большой ракетчик': 'large_rocket',
+  'ракетный скибиди': 'large_rocket',
+
+  'triple skibidi': 'triple_skibidi',
+  'triple skibidi human': 'triple_skibidi',
+  tripleskibidi: 'triple_skibidi',
+  triple: 'triple_skibidi',
+  'тройной скибиди': 'triple_skibidi',
+  'трипл скибиди': 'triple_skibidi',
+  'трипл': 'triple_skibidi',
+
+  'g t 1': 'g_t_1',
+  'g t 1 0': 'g_t_1',
+  gt1: 'g_t_1',
+  'gt 1': 'g_t_1',
+  'gt 1 0': 'g_t_1',
+  gman1: 'g_t_1',
+  'g man 1': 'g_t_1',
+  'g man 1 0': 'g_t_1',
+  'g toilet 1': 'g_t_1',
+  'g toilet 1 0': 'g_t_1',
+  'джимен 1': 'g_t_1',
+  'джимен 1 0': 'g_t_1',
+
+  'g t 3': 'g_t_3',
+  'g t 3 0': 'g_t_3',
+  gt3: 'g_t_3',
+  'gt 3': 'g_t_3',
+  'gt 3 0': 'g_t_3',
+  gman3: 'g_t_3',
+  'g man 3': 'g_t_3',
+  'g man 3 0': 'g_t_3',
+  'g toilet 3': 'g_t_3',
+  'g toilet 3 0': 'g_t_3',
+  'джимен 3': 'g_t_3',
+  'джимен 3 0': 'g_t_3',
+
+  'inf infected': 'infected_speakerman',
+  'infinite infected': 'infected_speakerman',
+  'infinite infected speakerman': 'infected_speakerman',
+  'inf infected speakerman': 'infected_speakerman',
+
+  'inf skull': 'skull',
+  'infinite skull': 'skull',
+  'inf scull': 'skull',
+  'infinite scull': 'skull',
+
+  'inf gt4': 'gman4',
+  'inf gman4': 'gman4',
+  'inf gman': 'gman4',
+  'infinite gt4': 'gman4',
+  'infinite gman': 'gman4',
+  'infinite g t 4': 'gman4',
+
+  'inf scientist': 'scientist',
+  'infinite scientist': 'scientist',
+  'infinite scientis': 'scientist',
+  'inf scientis': 'scientist',
+
+  'inf juggernaut': 'astrojuggernaut',
+  'inf astrojuggernaut': 'astrojuggernaut',
+  'infinite juggernaut': 'astrojuggernaut',
+  'infinite astro juggernaut': 'astrojuggernaut',
 };
 
 const DUMMY_ALIASES = new Set([
@@ -318,23 +444,44 @@ export function resolveCharacterArg(raw: string): CharacterId | null {
   return null;
 }
 
-export function resolveEnemyArg(raw: string): EnemyId | 'dummy' | null {
+export type ResolvedSpawnTarget =
+  | { type: 'dummy' }
+  | { type: 'boss'; enemyId: EnemyId }
+  | { type: 'infinite'; enemyType: InfiniteEnemyRenderType };
+
+export function resolveEnemyArg(raw: string): ResolvedSpawnTarget | null {
   const clean = normalizeArg(raw);
   if (!clean) return null;
-  if (DUMMY_ALIASES.has(clean)) return 'dummy';
-  if (ENEMY_ALIASES[clean]) return ENEMY_ALIASES[clean];
+  if (DUMMY_ALIASES.has(clean)) return { type: 'dummy' };
+  if (INFINITE_ENEMY_ALIASES[clean]) {
+    return { type: 'infinite', enemyType: INFINITE_ENEMY_ALIASES[clean] };
+  }
+  const under = clean.replace(/\s+/g, '_');
+  const infMatch = INFINITE_SANDBOX_ENEMIES.find((item) => item.cmdId === under);
+  if (infMatch) {
+    return { type: 'infinite', enemyType: infMatch.enemyType };
+  }
+  if (ENEMY_ALIASES[clean]) return { type: 'boss', enemyId: ENEMY_ALIASES[clean] };
   const compact = clean.replace(/\s+/g, '');
-  if (compact in ENEMIES) return compact as EnemyId;
+  if (compact in ENEMIES) return { type: 'boss', enemyId: compact as EnemyId };
 
   const ids = Object.keys(ENEMIES) as EnemyId[];
   for (const id of ids) {
-    if (normalizeArg(ENEMIES[id].name) === clean) return id;
+    if (normalizeArg(ENEMIES[id].name) === clean) return { type: 'boss', enemyId: id };
   }
   if (clean.length >= 3) {
-    const matches = ids.filter(
+    const bossMatches = ids.filter(
       (id) => id.includes(compact) || normalizeArg(ENEMIES[id].name).includes(clean)
     );
-    if (matches.length === 1) return matches[0];
+    const infMatches = INFINITE_SANDBOX_ENEMIES.filter(
+      (item) => item.cmdId.includes(under) || normalizeArg(item.label).includes(clean)
+    );
+    if (bossMatches.length === 1 && infMatches.length === 0) {
+      return { type: 'boss', enemyId: bossMatches[0] };
+    }
+    if (infMatches.length === 1 && bossMatches.length === 0) {
+      return { type: 'infinite', enemyType: infMatches[0].enemyType };
+    }
   }
   return null;
 }
@@ -367,16 +514,19 @@ export function parseSandboxCommand(input: string): ParsedSandboxCommand {
 
   if (cmd === 'spawn') {
     if (!arg) {
-      return { kind: 'error', message: 'Укажите врага: /spawn dummy или /spawn "G-Toilet 4.0"' };
+      return { kind: 'error', message: 'Укажите врага: /spawn dummy, /spawn "G-Toilet 4.0" или /spawn gt3' };
     }
     const target = resolveEnemyArg(arg);
     if (!target) {
-      return { kind: 'error', message: `Враг «${arg}» не найден. Доступны боссы и dummy.` };
+      return { kind: 'error', message: `Враг «${arg}» не найден. Нажмите «?» чтобы увидеть всех врагов.` };
     }
-    if (target === 'dummy') {
+    if (target.type === 'dummy') {
       return { kind: 'spawn_dummy' };
     }
-    return { kind: 'spawn_enemy', enemyId: target };
+    if (target.type === 'infinite') {
+      return { kind: 'spawn_infinite_enemy', enemyType: target.enemyType };
+    }
+    return { kind: 'spawn_enemy', enemyId: target.enemyId };
   }
 
   if (cmd === 'dummy') {
@@ -444,8 +594,8 @@ export const SANDBOX_COMMAND_DOCS: SandboxCommandDoc[] = [
   },
   {
     syntax: '/spawn "название врага"',
-    description: 'Заспавнить любого босса или манекен dummy (1000 HP, не двигается и не атакует).',
-    example: '/spawn dummy',
+    description: 'Заспавнить любого босса, врага из бесконечного режима (можно несколько подряд) или dummy.',
+    example: '/spawn gt3',
     colorClass: 'text-rose-300 border-rose-500/40',
   },
   {

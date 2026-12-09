@@ -26,7 +26,7 @@ import { AchievementsModal } from './components/AchievementsModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { SandboxCommandsModal } from './components/SandboxCommandsModal';
 import { SandboxConsole } from './components/SandboxConsole';
-import { parseSandboxCommand } from './utils/sandboxCommands';
+import { INFINITE_ENEMY_LABELS, parseSandboxCommand } from './utils/sandboxCommands';
 import { CHARACTERS, ENEMIES } from './data/roster';
 import {
   BattleResult,
@@ -97,7 +97,10 @@ import {
   incrementLocalWins,
   SaveAllCloudsResult,
   UserProfile,
+  loadCharMastery,
+  addCharMasteryXp,
 } from './utils/userProfile';
+import { CharMasteryMap, buildCompactCharMastery } from './data/mastery';
 
 const MANUAL_SAVE_COOLDOWN_SECONDS = 30;
 const MANUAL_SAVE_STORAGE_KEY = 'titan_arena_last_manual_save_ms';
@@ -196,6 +199,7 @@ export default function App() {
   const [customNickname, setCustomNicknameState] = useState<string>(() => getCustomNickname());
   const [coins, setCoins] = useState<number>(() => loadLocalCoins(getUserProfile().id));
   const [playtimeSeconds, setPlaytimeSeconds] = useState<number>(() => loadPlaytimeSeconds(getUserProfile().id));
+  const [charMastery, setCharMastery] = useState<CharMasteryMap>(() => loadCharMastery(getUserProfile().id));
   const [unlockedChars, setUnlockedChars] = useState<Record<string, boolean>>(() => {
     const initial = loadUnlockedChars(getUserProfile().id);
     if (loadPlaytimeSeconds(getUserProfile().id) >= CLOCKMAN_UNLOCK_PLAYTIME_SECONDS) {
@@ -326,6 +330,7 @@ export default function App() {
         gbSkullByMafia: snapshot.gbSkullByMafia || 0,
         gBossQuestUnlocked: Boolean(snapshot.gBossQuestUnlocked),
         playtimeSeconds: snapshot.playtimeSeconds || 0,
+        charMastery: buildCompactCharMastery(snapshot.charMastery),
         claimedGrantIds: snapshot.claimedGrantIds || [],
       });
       if (res.ok) {
@@ -388,6 +393,22 @@ export default function App() {
 
   const awardVictoryCoinRef = useRef<(enemyId?: EnemyId) => void>(() => {});
   const earnInfiniteCoinRef = useRef<(amount: number) => void>(() => {});
+  const earnMasteryRef = useRef<(charId: CharacterId, amount: number) => void>(() => {});
+
+  const earnMastery = useCallback((charId: CharacterId, amount: number) => {
+    const safeAmount = Number.isFinite(amount) && amount > 0 ? Math.floor(amount) : 0;
+    if (safeAmount <= 0) return;
+    const next = addCharMasteryXp(userProfile.id, charId, safeAmount);
+    setCharMastery({ ...next });
+    const snapshot = buildLocalProfileSnapshot(userProfile.id);
+    saveProfileEverywhere(userProfile.id, {
+      ...snapshot,
+      charMastery: next,
+      updatedAt: Date.now(),
+    });
+    setHasUnsavedChanges(true);
+    scheduleFirestoreAutoSave();
+  }, [userProfile.id, scheduleFirestoreAutoSave]);
 
   const awardVictoryCoin = useCallback((enemyId?: EnemyId) => {
     const reward = enemyId && ENEMIES[enemyId] ? ENEMIES[enemyId].coinReward : 150;
@@ -429,6 +450,10 @@ export default function App() {
   useEffect(() => {
     earnInfiniteCoinRef.current = earnInfiniteCoin;
   }, [earnInfiniteCoin]);
+
+  useEffect(() => {
+    earnMasteryRef.current = earnMastery;
+  }, [earnMastery]);
 
   const handleUnlockChar = useCallback((charId: CharacterId) => {
     const charDef = CHARACTERS[charId];
@@ -1019,6 +1044,10 @@ export default function App() {
     engine.setAutoAim(autoAim);
     engine.setClockmanSkipFar(clockmanSkipFar);
     engine.setMaxFps(maxFps);
+    engine.setCharMastery(charMastery);
+    engine.setOnEarnMastery((charId, amount) => {
+      earnMasteryRef.current(charId, amount);
+    });
     engineRef.current = engine;
 
     const resizeCanvas = () => {
@@ -1058,6 +1087,11 @@ export default function App() {
     }
   }, [forceLandscape]);
 
+  // Sync charMastery to engine
+  useEffect(() => {
+    engineRef.current?.setCharMastery(charMastery);
+  }, [charMastery]);
+
   const startBattle = useCallback(
     (charId: CharacterId, enemyId: EnemyId) => {
       if (coopClient.getRoom()) {
@@ -1074,9 +1108,10 @@ export default function App() {
       setLastResult(null);
       setHud(buildInitialHud(charId, enemyId));
       setPhase('PLAYING');
+      engineRef.current?.setCharMastery(loadCharMastery(userProfile.id));
       engineRef.current?.startBattle(charId, enemyId);
     },
-    []
+    [userProfile.id]
   );
 
   const startInfiniteMode = useCallback((charId: CharacterId) => {
@@ -1099,8 +1134,9 @@ export default function App() {
       infiniteEnemyCount: 3,
     });
     setPhase('PLAYING');
+    engineRef.current?.setCharMastery(loadCharMastery(userProfile.id));
     engineRef.current?.startInfiniteMode(charId);
-  }, []);
+  }, [userProfile.id]);
 
   const startSandbox = useCallback(() => {
     if (coopClient.getRoom()) {
@@ -1145,6 +1181,13 @@ export default function App() {
         case 'spawn_enemy': {
           engine.sandboxSpawnBoss(parsed.enemyId);
           return { ok: true, message: `Заспавнен: ${ENEMIES[parsed.enemyId].name}` };
+        }
+        case 'spawn_infinite_enemy': {
+          engine.sandboxSpawnInfiniteEnemy(parsed.enemyType);
+          return {
+            ok: true,
+            message: `Заспавнен (∞): ${INFINITE_ENEMY_LABELS[parsed.enemyType]}`,
+          };
         }
         case 'spawn_dummy': {
           engine.sandboxSpawnDummy();

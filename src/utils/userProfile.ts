@@ -1,9 +1,16 @@
+import {
+  ALL_CHARACTER_IDS,
+  buildCompactCharMastery,
+  CharMasteryMap,
+  sanitizeCharMastery,
+} from '../data/mastery';
 import { findMatchingRestoredRecords } from '../data/restoredPlayers';
 import {
   loadFirestoreProfile,
   saveFirestoreProfile,
   type FirestoreLoadResult,
 } from '../firebase';
+import { CharacterId } from '../types/game';
 
 export interface UserProfile {
   id: string;
@@ -44,6 +51,7 @@ export interface CloudPlayerProfile {
   gbSkullByMafia?: number;
   gBossQuestUnlocked?: boolean;
   playtimeSeconds?: number;
+  charMastery?: Record<string, number>;
   claimedGrantIds?: string[];
   wins?: number;
   updatedAt: number;
@@ -1011,6 +1019,40 @@ export function getClaimedGrantsStorageKey(userId: string): string {
   return `titan_claimed_grants_${userId}`;
 }
 
+export function getCharMasteryStorageKey(userId: string): string {
+  return `titan_char_mastery_${userId}`;
+}
+
+export function loadCharMastery(userId: string): CharMasteryMap {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(getCharMasteryStorageKey(userId));
+    if (raw) {
+      return sanitizeCharMastery(JSON.parse(raw));
+    }
+  } catch {}
+  return {};
+}
+
+export function saveCharMastery(userId: string, mastery: CharMasteryMap): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(getCharMasteryStorageKey(userId), JSON.stringify(buildCompactCharMastery(mastery)));
+  } catch {}
+}
+
+export function addCharMasteryXp(userId: string, charId: CharacterId, amount: number): CharMasteryMap {
+  const safeAmount = Number.isFinite(amount) && amount > 0 ? Math.floor(amount) : 0;
+  const current = loadCharMastery(userId);
+  if (safeAmount <= 0) return current;
+  const next: CharMasteryMap = {
+    ...current,
+    [charId]: Math.min(100_000_000, (current[charId] || 0) + safeAmount),
+  };
+  saveCharMastery(userId, next);
+  return next;
+}
+
 export function loadClaimedGrantIds(userId: string): string[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -1085,6 +1127,7 @@ export function buildLocalProfileSnapshot(userId: string): CloudPlayerProfile {
     gbSkullByMafia,
     gBossQuestUnlocked,
     playtimeSeconds,
+    charMastery: loadCharMastery(userId),
     claimedGrantIds: loadClaimedGrantIds(userId),
     wins: loadLocalWins(userId),
     updatedAt: loadLocalUpdatedAt(userId) || Date.now(),
@@ -1262,6 +1305,16 @@ export function applyProfileLocally(userId: string, profile: CloudPlayerProfile)
   if (typeof profile.wins === 'number' && !isNaN(profile.wins) && profile.wins >= 0) {
     saveLocalWins(userId, Math.max(loadLocalWins(userId), Math.floor(profile.wins)));
   }
+  if (profile.charMastery && typeof profile.charMastery === 'object') {
+    const existingMastery = loadCharMastery(userId);
+    const incomingMastery = sanitizeCharMastery(profile.charMastery);
+    const mergedMastery: CharMasteryMap = { ...existingMastery };
+    for (const cid of ALL_CHARACTER_IDS) {
+      const val = Math.max(existingMastery[cid] || 0, incomingMastery[cid] || 0);
+      if (val > 0) mergedMastery[cid] = val;
+    }
+    saveCharMastery(userId, mergedMastery);
+  }
   if (profile.updatedAt) {
     saveLocalUpdatedAt(userId, profile.updatedAt);
   }
@@ -1351,6 +1404,7 @@ function sanitizeIncomingProfile(raw: any): CloudPlayerProfile | null {
       : 0,
     gBossQuestUnlocked: Boolean(raw.gBossQuestUnlocked),
     playtimeSeconds,
+    charMastery: sanitizeCharMastery(raw.charMastery),
     claimedGrantIds: sanitizeGrantIds(raw.claimedGrantIds, 100),
     wins: typeof raw.wins === 'number' && isFinite(raw.wins) && raw.wins >= 0 ? Math.min(1_000_000, Math.floor(raw.wins)) : 0,
     updatedAt: typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : 0,
@@ -1361,10 +1415,12 @@ export function isMeaningfulProfile(profile: CloudPlayerProfile): boolean {
   const extraUnits = Object.entries(profile.unlockedChars || {}).filter(
     ([k, v]) => v && k !== 'videotaper' && k !== 'brute'
   ).length;
+  const hasMastery = Object.values(profile.charMastery || {}).some((v) => Number(v) > 0);
   return (
     profile.coins > 0 ||
     (profile.wins || 0) > 0 ||
     extraUnits > 0 ||
+    hasMastery ||
     profile.tvmanDamage > 0 ||
     profile.titanDamage > 0 ||
     (profile.speakermanDamage || 0) > 0 ||
@@ -1410,6 +1466,10 @@ export function getProfileFingerprint(
     .map(([k]) => k)
     .sort()
     .join(',');
+  const masteryClean = sanitizeCharMastery(profile.charMastery);
+  const masteryStr = ALL_CHARACTER_IDS.filter((id) => (masteryClean[id] || 0) > 0)
+    .map((id) => `${id}:${masteryClean[id]}`)
+    .join(',');
   const grants = sanitizeGrantIds(profile.claimedGrantIds || [], 100).sort().join(',');
   const pt = Math.floor(Math.max(0, profile.playtimeSeconds || 0) / Math.max(1, bucketPlaytimeSeconds));
   return [
@@ -1443,6 +1503,7 @@ export function getProfileFingerprint(
     Math.floor(Math.max(0, profile.gbSkullByMafia || 0)),
     profile.gBossQuestUnlocked ? 1 : 0,
     pt,
+    masteryStr,
     grants,
   ].join('|');
 }
@@ -1473,6 +1534,7 @@ export async function saveProfileToTelegramCloud(profile: CloudPlayerProfile): P
   if (!isTelegramCloudAvailable()) return false;
   try {
     const compactGrants = sanitizeGrantIds(profile.claimedGrantIds, 40);
+    const compactMastery = buildCompactCharMastery(profile.charMastery);
     const compact: CloudPlayerProfile = {
       coins: Math.max(0, Math.floor(profile.coins)),
       unlockedChars: { videotaper: true, brute: true, ...profile.unlockedChars },
@@ -1504,6 +1566,7 @@ export async function saveProfileToTelegramCloud(profile: CloudPlayerProfile): P
       gbSkullByMafia: Math.max(0, Math.floor(profile.gbSkullByMafia || 0)),
       gBossQuestUnlocked: Boolean(profile.gBossQuestUnlocked),
       playtimeSeconds: Math.max(0, Math.floor(profile.playtimeSeconds || 0)),
+      ...(Object.keys(compactMastery).length > 0 ? { charMastery: compactMastery } : {}),
       ...(compactGrants.length > 0 ? { claimedGrantIds: compactGrants } : {}),
       updatedAt: profile.updatedAt || Date.now(),
     };
@@ -1600,6 +1663,7 @@ export async function saveAllCloudsNow(
           gbSkullByMafia: stamped.gbSkullByMafia || 0,
           gBossQuestUnlocked: Boolean(stamped.gBossQuestUnlocked),
           playtimeSeconds: stamped.playtimeSeconds || 0,
+          charMastery: buildCompactCharMastery(stamped.charMastery),
           claimedGrantIds: stamped.claimedGrantIds || [],
         })
       : Promise.resolve({ ok: false, quotaExceeded: false, errorMessage: undefined }),
@@ -1782,6 +1846,20 @@ function mergeProfiles(
     100
   );
 
+  const charMastery: CharMasteryMap = {};
+  for (const cid of ALL_CHARACTER_IDS) {
+    let bestVal = 0;
+    for (const s of sources) {
+      const val = Number(s.charMastery?.[cid] ?? 0);
+      if (Number.isFinite(val) && val > bestVal) {
+        bestVal = Math.min(100_000_000, Math.floor(val));
+      }
+    }
+    if (bestVal > 0) {
+      charMastery[cid] = bestVal;
+    }
+  }
+
   const updatedAt = Math.max(...sources.map((s) => s.updatedAt || 0), Date.now());
 
   return {
@@ -1815,6 +1893,7 @@ function mergeProfiles(
     gbSkullByMafia,
     gBossQuestUnlocked,
     playtimeSeconds,
+    charMastery,
     claimedGrantIds,
     updatedAt,
   };
@@ -2078,6 +2157,7 @@ export async function syncFullProfile(
         gbSkullByMafia: firestoreRes.profile.gbSkullByMafia,
         gBossQuestUnlocked: firestoreRes.profile.gBossQuestUnlocked,
         playtimeSeconds: firestoreRes.profile.playtimeSeconds,
+        charMastery: firestoreRes.profile.charMastery,
         claimedGrantIds: firestoreRes.profile.claimedGrantIds,
         updatedAt: firestoreRes.profile.updatedAt,
       }
@@ -2231,7 +2311,8 @@ export async function syncFullProfile(
           (tgCloud.gbGman4Any || 0) < (merged.gbGman4Any || 0) ||
           (tgCloud.gbSciByUsc || 0) < (merged.gbSciByUsc || 0) ||
           (tgCloud.gbSkullByMafia || 0) < (merged.gbSkullByMafia || 0) ||
-          Boolean(tgCloud.gBossQuestUnlocked) !== Boolean(merged.gBossQuestUnlocked))));
+          Boolean(tgCloud.gBossQuestUnlocked) !== Boolean(merged.gBossQuestUnlocked) ||
+          ALL_CHARACTER_IDS.some((cid) => (tgCloud.charMastery?.[cid] || 0) < (merged.charMastery?.[cid] || 0)))));
 
   if (needTgPush) {
     saveProfileToTelegramCloud(merged).catch(() => {});
@@ -2269,7 +2350,8 @@ export async function syncFullProfile(
       (serverProfile.gbGman4Any || 0) < (merged.gbGman4Any || 0) ||
       (serverProfile.gbSciByUsc || 0) < (merged.gbSciByUsc || 0) ||
       (serverProfile.gbSkullByMafia || 0) < (merged.gbSkullByMafia || 0) ||
-      Boolean(serverProfile.gBossQuestUnlocked) !== Boolean(merged.gBossQuestUnlocked));
+      Boolean(serverProfile.gBossQuestUnlocked) !== Boolean(merged.gBossQuestUnlocked) ||
+      ALL_CHARACTER_IDS.some((cid) => (serverProfile.charMastery?.[cid] || 0) < (merged.charMastery?.[cid] || 0)));
 
   if (needServerPush) {
     fetch(apiUrl(`/api/profile/${encodeURIComponent(userId)}`), {
@@ -2323,6 +2405,7 @@ export async function syncFullProfile(
       gbSkullByMafia: merged.gbSkullByMafia || 0,
       gBossQuestUnlocked: Boolean(merged.gBossQuestUnlocked),
       playtimeSeconds: merged.playtimeSeconds || 0,
+      charMastery: buildCompactCharMastery(merged.charMastery),
       claimedGrantIds: merged.claimedGrantIds || [],
     });
     if (fsWrite.quotaExceeded) quotaExceeded = true;
@@ -2373,6 +2456,7 @@ export function exportProgressCode(userId: string): string {
     gb3: snapshot.gbSkullByMafia || 0,
     gb: snapshot.gBossQuestUnlocked ? 1 : 0,
     p: snapshot.playtimeSeconds || 0,
+    cm: buildCompactCharMastery(snapshot.charMastery),
   };
   const json = JSON.stringify(payload);
   const bytes = new TextEncoder().encode(json);
@@ -2471,6 +2555,7 @@ export function parseProgressCode(rawCode: string): CloudPlayerProfile | null {
       gbSkullByMafia,
       gBossQuestUnlocked,
       playtimeSeconds,
+      charMastery: sanitizeCharMastery(data.cm),
       updatedAt: Date.now(),
     };
   } catch {

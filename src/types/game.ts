@@ -65,6 +65,7 @@ export interface HudSnapshot {
   tvmanAbsorbActive?: boolean;
   speakermanCoreLaserActive?: boolean;
   speakermanJetpackActive?: boolean;
+  speakermanJetpackInfinite?: boolean;
   injuredAbsorbActive?: boolean;
   injuredHasOrb?: boolean;
   injuredTitanDualLaserActive?: boolean;
@@ -146,6 +147,7 @@ export interface BattleResult {
   damageDealt: number;
   elapsedSeconds: number;
   remainingHp: number;
+  masteryEarned?: number;
 }
 
 export interface PvpPlayerInfo {

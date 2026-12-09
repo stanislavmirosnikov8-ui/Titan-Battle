@@ -87,7 +87,7 @@ const UNIT_DISPLAY_NAMES: Record<string, string> = {
   mafia: 'Semi-Titan Mafia',
   upgrade_scientist: 'Upgrade Skibidi Scientis',
   gt5: 'G-T 5.0',
-  drillman: 'Titan Drill Man',
+  drillman: 'Semi-Titan Drill Man',
 };
 
 const UNIT_ALIASES: Record<string, string> = {
@@ -252,10 +252,15 @@ const UNIT_ALIASES: Record<string, string> = {
   'дж 5 0': 'gt5',
 
   drillman: 'drillman',
+  'semi titan drill man': 'drillman',
+  'semi titan drillman': 'drillman',
   'titan drill man': 'drillman',
   'titan drillman': 'drillman',
   'drill man': 'drillman',
   drill: 'drillman',
+  'семи титан дрилл мен': 'drillman',
+  'полутитан дрилл мен': 'drillman',
+  'полутитан дриллмен': 'drillman',
   'титан дрилл мен': 'drillman',
   'титан дриллмен': 'drillman',
   'титан дрилл': 'drillman',
@@ -2372,6 +2377,19 @@ async function startServer() {
         (nextGbGman4Any >= 35 && nextGbSciByUsc >= 15 && nextGbSkullByMafia >= 20)
     );
 
+    const nextCharMastery: Record<string, number> = {};
+    const existingMastery =
+      existing.charMastery && typeof existing.charMastery === 'object' ? existing.charMastery : {};
+    const incomingMastery =
+      incoming.charMastery && typeof incoming.charMastery === 'object' ? incoming.charMastery : {};
+    for (const charKey of Object.keys(UNIT_DISPLAY_NAMES)) {
+      const val = Math.max(
+        clampServerInt(existingMastery[charKey], 100_000_000),
+        clampServerInt(incomingMastery[charKey], 100_000_000)
+      );
+      if (val > 0) nextCharMastery[charKey] = val;
+    }
+
     const mergedClaimedIds = sanitizeGrantIds([
       ...(Array.isArray(existing.claimedGrantIds) ? existing.claimedGrantIds : []),
       ...(Array.isArray(incoming.claimedGrantIds) ? incoming.claimedGrantIds : []),
@@ -2422,6 +2440,7 @@ async function startServer() {
       gbSkullByMafia: nextGbSkullByMafia,
       gBossQuestUnlocked: nextGBossQuestUnlocked,
       playtimeSeconds: nextPlaytimeSeconds,
+      charMastery: nextCharMastery,
       claimedGrantIds: mergedClaimedIds,
       wins: nextWins,
       updatedAt: Math.max(existingUpdatedAt, incomingUpdatedAt),

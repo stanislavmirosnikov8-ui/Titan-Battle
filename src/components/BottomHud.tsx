@@ -354,6 +354,7 @@ export const BottomHud: React.FC<BottomHudProps> = ({
             const maxCd = hud.maxCooldowns[idx] || 1;
             const isInfinite = !Number.isFinite(cd);
             const isSpeakerCoreToggleOn = charId === 'speakerman' && idx === 2 && Boolean(hud.speakermanCoreLaserActive);
+            const isSpeakerJetpackToggleOn = charId === 'speakerman' && idx === 6 && Boolean(hud.speakermanJetpackInfinite);
             const isInjuredSpeakerCoreToggleOn =
               charId === 'injured_speakerman' && idx === 2 && Boolean(hud.injuredSpeakermanCoreLaserActive);
             const isInjuredSpeakerSoundActive =
@@ -410,6 +411,7 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                 (!Boolean(hud.gt5ArmsDetached) && skill.id === 'gt5_miss_me'));
             const isToggleActive =
               isSpeakerCoreToggleOn ||
+              isSpeakerJetpackToggleOn ||
               isInjuredSpeakerCoreToggleOn ||
               isInjuredTitanLaserToggleOn ||
               isInjuredAbsorbToggleOn ||
@@ -423,7 +425,11 @@ export const BottomHud: React.FC<BottomHudProps> = ({
               isGt5ArmsDetachedActive ||
               isDrillBurrowActive;
             const isJetpackRestricted =
-              (charId === 'speakerman' && Boolean(hud.speakermanJetpackActive) && idx !== 2 && idx !== 4) ||
+              (charId === 'speakerman' &&
+                Boolean(hud.speakermanJetpackActive) &&
+                idx !== 2 &&
+                idx !== 4 &&
+                !(idx === 6 && Boolean(hud.speakermanJetpackInfinite))) ||
               (charId === 'executioner' && Boolean(hud.execEnergyBlockActive) && idx !== 5) ||
               (charId === 'injured_titan' && (hud.injuredTitanYouAreMineRemaining ?? 0) > 0) ||
               (charId === 'injured_speakerman' &&
@@ -481,7 +487,7 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                                 ? '#facc15'
                                 : isClockTimeStopActive || isGt5InvisToggleOn
                                   ? '#cbd5e1'
-                                  : isGt5ArmsDetachedActive
+                                  : isGt5ArmsDetachedActive || isSpeakerJetpackToggleOn
                                     ? '#fb923c'
                                     : isDisabled
                                       ? '#334155'
@@ -521,7 +527,7 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                                 ? 'ring-2 ring-yellow-400/75 animate-pulse'
                                 : isClockTimeStopActive || isGt5InvisToggleOn
                                   ? 'ring-2 ring-slate-300/60 animate-pulse'
-                                  : isGt5ArmsDetachedActive
+                                  : isGt5ArmsDetachedActive || isSpeakerJetpackToggleOn
                                     ? 'ring-2 ring-orange-400/70 animate-pulse'
                                     : isDisabled
                                       ? 'opacity-65 cursor-not-allowed'

@@ -18,6 +18,11 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import {
+  ALL_CHARACTER_IDS,
+  buildCompactCharMastery,
+  sanitizeCharMastery,
+} from './data/mastery';
 import { RESTORED_PLAYER_RECORDS } from './data/restoredPlayers';
 
 export const ADMIN_EMAIL = 'banperikbanper@gmail.com';
@@ -173,6 +178,7 @@ export interface FirestoreProfileData {
   gbSkullByMafia: number;
   gBossQuestUnlocked: boolean;
   playtimeSeconds: number;
+  charMastery: Record<string, number>;
   claimedGrantIds: string[];
   linkedGameIds: string[];
   updatedAt: number;
@@ -203,6 +209,7 @@ const remoteFloorCache = new Map<
     gbSciByUsc: number;
     gbSkullByMafia: number;
     playtimeSeconds: number;
+    charMastery: Record<string, number>;
     juggernautKilledByTvman: boolean;
     tvmanAchievementUnlocked: boolean;
     juggernautKilledByTitan: boolean;
@@ -283,6 +290,7 @@ export async function loadFirestoreProfile(uid: string): Promise<FirestoreLoadRe
         gbSciByUsc: 0,
         gbSkullByMafia: 0,
         playtimeSeconds: 0,
+        charMastery: {},
         juggernautKilledByTvman: false,
         tvmanAchievementUnlocked: false,
         juggernautKilledByTitan: false,
@@ -357,6 +365,7 @@ export async function loadFirestoreProfile(uid: string): Promise<FirestoreLoadRe
       gbSkullByMafia: clampInt(raw.gbSkullByMafia, 1_000_000),
       gBossQuestUnlocked: Boolean(raw.gBossQuestUnlocked),
       playtimeSeconds: clampInt(raw.playtimeSeconds),
+      charMastery: sanitizeCharMastery(raw.charMastery),
       claimedGrantIds,
       linkedGameIds,
       updatedAt: updatedMs,
@@ -384,6 +393,7 @@ export async function loadFirestoreProfile(uid: string): Promise<FirestoreLoadRe
       gbSciByUsc: parsed.gbSciByUsc,
       gbSkullByMafia: parsed.gbSkullByMafia,
       playtimeSeconds: parsed.playtimeSeconds,
+      charMastery: { ...parsed.charMastery },
       juggernautKilledByTvman: parsed.juggernautKilledByTvman,
       tvmanAchievementUnlocked: parsed.tvmanAchievementUnlocked,
       juggernautKilledByTitan: parsed.juggernautKilledByTitan,
@@ -517,6 +527,14 @@ export async function saveFirestoreProfile(
   const gbSciByUsc = Math.max(floor?.gbSciByUsc || 0, clampInt(profile.gbSciByUsc, 1_000_000));
   const gbSkullByMafia = Math.max(floor?.gbSkullByMafia || 0, clampInt(profile.gbSkullByMafia, 1_000_000));
   const gBossQuestUnlocked = Boolean(floor?.gBossQuestUnlocked || profile.gBossQuestUnlocked);
+  const incomingMastery = sanitizeCharMastery(profile.charMastery);
+  const floorMastery = sanitizeCharMastery(floor?.charMastery);
+  const charMasteryMap: Record<string, number> = {};
+  for (const cid of ALL_CHARACTER_IDS) {
+    const val = Math.max(floorMastery[cid] || 0, incomingMastery[cid] || 0);
+    if (val > 0) charMasteryMap[cid] = val;
+  }
+  const charMastery = buildCompactCharMastery(charMasteryMap);
   const coins = clampInt(profile.coins);
 
   const mutableFields = {
@@ -551,6 +569,7 @@ export async function saveFirestoreProfile(
     gbSkullByMafia,
     gBossQuestUnlocked,
     playtimeSeconds,
+    charMastery,
     claimedGrantIds,
     updatedAt: serverTimestamp(),
   };
@@ -589,6 +608,7 @@ export async function saveFirestoreProfile(
       gbSciByUsc,
       gbSkullByMafia,
       playtimeSeconds,
+      charMastery: { ...charMastery },
       juggernautKilledByTvman,
       tvmanAchievementUnlocked,
       juggernautKilledByTitan,
